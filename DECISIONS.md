@@ -34,10 +34,13 @@ is still being iterated on and the reasoning is not recoverable from the diffs.
   so the recorded pid is dead by the next call whatever the invocation shape. Real protection is
   the scratchpad path exclusion plus the 24h age floor. An earlier ruling claimed otherwise and was
   wrong; the spec and prompts were corrected.
-- **Scratchpad path is derived inside the script, not passed in by the prompts.** Pinning it from
-  the prompt would create split resolution - `create` pinned, a later `reap` derived, two different
-  prefixes, exclusion silently misses the live worktree. *If wrong:* a harness path change degrades
-  protection to the 24h age floor, which is the documented fallback, not unprotected deletion.
+- **The scratchpad path is passed in by the prompts, from what the session was told.** It used to be
+  derived in the script from `$CLAUDE_CODE_SESSION_ID` and the cwd, to keep `create` and `reap` from
+  resolving it differently. By 2.1.358 Claude Code had moved it to `/tmp/claude-<uid>/s/<id>/scratchpad`,
+  whose id is in no environment variable, so the derived path named a directory only this tool used.
+  Both commands now pass `CLAUDE_SCRATCHPAD` on `scratchpad` and on every `reap`, and a layout test
+  holds them to it. The derivation stays for a session that names no scratchpad. *If wrong:* a `reap`
+  without the prefix leaves the 24h age floor and the dirty guard, not unprotected deletion.
 - **Reaping is name-based.** A native `EnterWorktree` tree named `review-*` is in scope; while in
   use it is protected by a live Claude pid, and once abandoned collecting it is desirable.
 
@@ -132,10 +135,19 @@ author removed exactly that line three days later). Rulings taken in response:
   because a refuter returned a well-formed verdict behind a prose preamble and the orchestrator
   never recorded it. `payload`'s exclusion is REFUTED-only, so that item would have posted as
   confirmed had it been selected. The gap was in `validate`, which never inspected `verdict` at all.
+- **The generator is `/code-review high`, called with its real flags.** Measured on Claude Code
+  2.1.336 to 2.1.358, Opus 5.5 and 5.6: `high` is one forked agent running 4 angles in turn, with no
+  verification and at most 10 findings, where it once started many reviewers. Prose asking for higher
+  caps was usually obeyed but unsupported; `--max-findings 30` changes the limit in the review's own
+  instructions, and leaves the user's remembered settings alone. `medium` gets the same instructions
+  as `high` and differs only in reasoning effort. One finder agent makes S5 the only verification:
+  across 93 verdicts from December 2026 refuters refuted none, lowered 18 and rewrote 69 fixes, so
+  the pressure-test earns its cost on fixes and severity. What `high` misses is not measured. *If
+  wrong:* `max` still starts many reviewers and is one word in S1.
 - **Refuters default to Sonnet, whatever tier the generator ran on.** A weaker refuter's
   characteristic failure - cannot trace a path, reads that as absence of a path - is precisely the
   bias being corrected, so Sonnet is the floor. It is also the ceiling by default: the generator
-  runs at `max`, and inheriting that tier across one agent per finding made the pressure-test cost
+  ran at `max` then, and inheriting that tier across one agent per finding made the pressure-test cost
   more than everything else in the pipeline combined. A cheaper model stays allowed for a single
   unclustered item that is single-file and single-site, but may not return REFUTED on a reachability
   argument, since that requires a whole-repo search. (This supersedes an earlier ruling that

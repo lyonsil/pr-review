@@ -41,10 +41,11 @@ native_path() {
 
 # This session's scratchpad directory, or nothing.
 #
-# $CLAUDE_SCRATCHPAD wins if the harness ever sets it, but today it does not
-# exist; what exists is $CLAUDE_CODE_SESSION_ID, from which Claude Code's
-# scratchpad path is derivable:
+# $CLAUDE_SCRATCHPAD wins. The harness does not set it: the commands pass the
+# path the session was told. Without it this derives a directory of its own,
+# private to the session and the current directory:
 #   /tmp/claude-<uid>/<cwd with every / replaced by ->/<session id>/scratchpad
+# Claude Code once put its scratchpad there and no longer does.
 # Returns 1 and prints nothing when neither is available, or when the value
 # resolves to anything other than an absolute path with at least one component
 # (on Windows, one below a drive root).
