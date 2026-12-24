@@ -948,6 +948,65 @@ class TestEdit(unittest.TestCase):
             self.assertEqual(l["items"][0]["fix_verdict"], "UNVERIFIABLE")
 
 
+class TestRound(unittest.TestCase):
+    def test_one_past_the_highest_label_posted(self):
+        cases = [([], 1), (["Looks good", None, ""], 1),
+                 (["**f3** - low \u00b7 checked and confirmed\n\nx"], 2),
+                 (["**#3** - high"], 2),
+                 (["Intro.\n\n**#1** (medium \u00b7 checked and confirmed) a.ts:1 - x"], 2),
+                 (["_This comment is about..._\n\n**f2** - low"], 2),
+                 (["**f1** - low", "**r2f1** - low", "**r2f9** (high) a.ts - x"], 3),
+                 (["**r10f1** - low"], 11),
+                 # A reply quoting a label, and look-alikes, are not reviews.
+                 (["> **r4f1** - low\n\nFixed.", "**f1** is fixed", "**#12** - see this"], 1)]
+        for bodies, want in cases:
+            with self.subTest(bodies=bodies):
+                self.assertEqual(lt.next_round(bodies), want)
+
+    def test_reads_back_what_payload_publishes(self):
+        l = led(item(1), item(2, f="b.ts", anchor_status="dead"), round=4)
+        with contextlib.redirect_stderr(io.StringIO()):
+            p = anchor.build_payload(l, ["all"], "intro")
+        self.assertEqual(lt.next_round([p["body"]]), 5)
+        self.assertEqual(lt.next_round([p["comments"][0]["body"]]), 5)
+
+    def run_round(self, feedback):
+        d = tmpdir()
+        path = write(os.path.join(d, "ledger.json"),
+                     json.dumps(led(item(1), target={"kind": "pr", "number": 7})))
+        fb = os.path.join(d, "feedback.jsonl")
+        if feedback is not None:
+            write(fb, feedback)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = anchor.cmd_round(SimpleNamespace(ledger=path, feedback=fb))
+        return code, out.getvalue(), err.getvalue(), json.load(open(path))
+
+    def test_the_command_records_the_round_and_validate_accepts_it(self):
+        for feedback, want in (("", 1), (json.dumps({"body": "**f1** - low"}) + "\n", 2)):
+            with self.subTest(feedback=feedback):
+                code, out, err, l = self.run_round(feedback)
+                self.assertEqual((code, l["round"]), (0, want), err)
+                self.assertIn(f"round {want}: ", out)
+                self.assertEqual(anchor.validate(l), [])
+
+    def test_unreadable_feedback_changes_nothing(self):
+        for feedback in (None, "not json\n", "[]\n", '{"message": "Not Found"}\n'):
+            with self.subTest(feedback=feedback):
+                code, _, err, l = self.run_round(feedback)
+                self.assertEqual(code, 1)
+                self.assertTrue(err.startswith("error: "), err)
+                self.assertNotIn("round", l)
+
+    def test_validate_wants_a_round_on_a_pull_request_only(self):
+        self.assertTrue(any("no round" in e for e in
+                            anchor.validate(led(item(1), target={"kind": "pr"}))))
+        self.assertEqual(anchor.validate(led(item(1), target={"kind": "local"})), [])
+        for bad in (0, "2", True):
+            self.assertTrue(any("positive integer" in e for e in
+                                anchor.validate(led(item(1), round=bad))), bad)
+
+
 class TestRenumberCli(unittest.TestCase):
     def test_cmd_renumber_writes_the_ledger_and_a_backup_on_success_and_leaves_it_untouched_on_failure(self):
         l = led(item(1, sev="low", f="b.ts", detail="see {{#2}}"), item(2, sev="high", f="a.ts"))
