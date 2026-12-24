@@ -32,7 +32,13 @@ on_windows() { command -v cygpath >/dev/null 2>&1; }
 # input has to be converted the same way the script converts it. Identity
 # off Windows.
 native() {
-  if on_windows; then cygpath -m "$1"; else printf '%s' "$1"; fi
+  on_windows || { printf '%s' "$1"; return; }
+  # The temp directory may be spelled with a short name (RUNNER~1), which git
+  # expands.
+  local p short long
+  p=$(cygpath -m "$1"); short=$(cygpath -m /tmp); long=$(cygpath -m -l /tmp)
+  case "$p" in "$short"/*) p="$long${p#"$short"}" ;; esac
+  printf '%s\n' "$p"
 }
 
 # The spelling Windows itself hands out, backslashes and all.
@@ -569,7 +575,7 @@ if on_windows; then
   check "a Windows program reads a package pnpm installed as a junction" "$(wintype "$WT/node_modules" pj/index.js)" "store"
 fi
 check "third-party dep still reachable"       "$(cat "$WT/node_modules/dep/index.js" 2>/dev/null)" "x"
-check "third-party dep is the primary's"      "$(readlink -f "$WT/node_modules/dep")" "$(readlink -f "$R/node_modules/dep")"
+check "third-party dep is the primary's"      "$(native "$(readlink -f "$WT/node_modules/dep")")" "$(native "$(readlink -f "$R/node_modules/dep")")"
 mkdir -p "$WT/node_modules/.vite"; echo cache > "$WT/node_modules/.vite/c"
 check "a cache written in the worktree stays out of the primary" "$([ -e "$R/node_modules/.vite/c" ] && echo leaked || echo kept)" "kept"
 
@@ -597,9 +603,13 @@ echo "\$*" >> "$CYGLOG"
 exec "$REAL_CYGPATH" "\$@"
 EOF
 chmod +x "$CYGREC/cygpath"
+# What one resolution costs: a second call when the path has a short name.
+PATH="$CYGREC:$WINSIM" CLAUDE_SCRATCHPAD="$R/scratchpad" "$SCRIPT" scratchpad >/dev/null 2>&1
+ONE=$(wc -l < "$CYGLOG" | tr -d ' '); : > "$CYGLOG"
+check "a resolution calls cygpath" "$([ "$ONE" -ge 1 ] && echo yes || echo no)" "yes"
 OUT=$(PATH="$CYGREC:$WINSIM" CLAUDE_SCRATCHPAD="$R/scratchpad" "$SCRIPT" reap 2>&1)
 check "three review worktrees considered" "$(echo "$OUT" | grep -c '^kept .*review-90[123] ')" "3"
-check "one cygpath call for all of them"  "$(wc -l < "$CYGLOG" | tr -d ' ')" "1"
+check "one resolution for all of them"  "$(wc -l < "$CYGLOG" | tr -d ' ')" "$ONE"
 
 echo "== scratchpad: prints the same spelling git registers a worktree under =="
 setup_repo
@@ -611,6 +621,27 @@ git worktree add -q --detach "$SP/wt-pr91" "$SHA"
 OUT=$(env -u CLAUDE_CODE_SESSION_ID CLAUDE_SCRATCHPAD="$SP" "$SCRIPT" scratchpad)
 check "prefixes the registered worktree" \
   "$(git worktree list --porcelain | grep -cxF "worktree $OUT/wt-pr91")" "1"
+
+if on_windows; then
+  echo "== scratchpad: a short (8.3) name still matches the registered worktree =="
+  setup_repo
+  LONG="$R/a long directory name/scratchpad"; mkdir -p "$LONG"
+  SHORT=$(cygpath -m -s "$LONG")
+  case "$SHORT" in
+    *"a long directory name"*) echo "  skip - this volume has no short names" ;;
+    *)
+      git worktree add -q --detach "$LONG/wt-pr94" "$SHA"
+      age_dir "$LONG/wt-pr94" 999
+      OUT=$(env -u CLAUDE_CODE_SESSION_ID CLAUDE_SCRATCHPAD="$SHORT" "$SCRIPT" reap 2>&1)
+      check "protects the session's worktree" "$(echo "$OUT" | grep -c 'wt-pr94 current-session')" "1"
+      check "directory survives" "$([ -d "$LONG/wt-pr94" ] && echo yes || echo no)" "yes"
+      OUT=$(env -u CLAUDE_CODE_SESSION_ID CLAUDE_SCRATCHPAD="$SHORT/not-made-yet" "$SCRIPT" scratchpad)
+      check "expands above a missing directory" "$OUT" "$(registered_parent wt-pr94)/not-made-yet"
+      rm -rf "${LONG:?}/wt-pr94"
+      "$SCRIPT" remove "$SHORT/wt-pr94" >/dev/null 2>&1
+      check "a deleted worktree's registration is cleared" "$(git worktree list | grep -c wt-pr94)" "0" ;;
+  esac
+fi
 
 echo "== scratchpad: honours a \$CLAUDE_SCRATCHPAD in git's own path form =="
 setup_repo

@@ -19,12 +19,24 @@ on_windows() { command -v cygpath >/dev/null 2>&1; }
 # Windows is C:/Users/.... Any comparison between the two must pass through
 # here first, or it silently never matches. Off Windows this returns its
 # argument unchanged.
+#
+# Git also spells out 8.3 short names (C:/Users/RUNNER~1), which TEMP can hold.
+# cygpath -l expands them only in a path that exists, and a scratchpad or a
+# worktree may not, so the nearest existing parent is what gets expanded.
 native_path() {
-  if on_windows; then
-    cygpath -m "$1" 2>/dev/null || printf '%s' "$1"
-  else
-    printf '%s' "$1"
-  fi
+  on_windows || { printf '%s' "$1"; return; }
+  local p tail="" long
+  p=$(cygpath -m "$1" 2>/dev/null) || p=$1
+  case "$p" in
+    *~*)
+      while [ ! -e "$p" ] && [ "${p%/*}" != "$p" ]; do
+        tail="/${p##*/}$tail"; p=${p%/*}
+      done
+      case "$p" in
+        */*) long=$(cygpath -m -l "$p" 2>/dev/null) && p=${long%/} ;;
+      esac ;;
+  esac
+  printf '%s' "$p$tail"
 }
 
 # This session's scratchpad directory, or nothing.
