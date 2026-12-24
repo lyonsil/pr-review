@@ -219,8 +219,9 @@ finding's `Why it matters:` text afterward.
 
 To point at another finding in `REASON` or anywhere else, write its `{{#n}}` token. Never type
 a finding number yourself, as `#2` or `f2`: a typed `#2` publishes as a link to GitHub issue or
-pull request 2, and a typed number is not updated when the findings are renumbered. A real pull
-request or issue is still cited as `#123`.
+pull request 2, and a typed number is not updated when the findings are renumbered. Cite a real pull
+request or issue as `#123` in `REASON` only; in `CLAIM_REWRITE` and `FIX_REWRITE` give its full URL,
+because `validate` rejects a bare `#123` there.
 
 **Do not refute on grounds that are about posting rather than truth.** Whether the anchor sits on a
 changed line is recorded in `on_changed_line` and enforced by `payload` on its own; it is never a
