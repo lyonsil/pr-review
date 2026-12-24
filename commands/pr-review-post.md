@@ -27,14 +27,16 @@ text, copied verbatim where it says so.
 
    `$SCRATCH` does not survive between tool calls (each runs in a fresh shell). Resolve it once
    here and substitute the literal path into the commands below.
-2. Run `CLAUDE_SCRATCHPAD="$SCRATCH" "${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" reap` - the prefix is what
-   makes it keep this session's own worktrees. `kept ... not-a-review-worktree` lines are
-   suppressed by default; pass `reap -v` if you want them.
-3. Find the newest `ledger.json` under `$SCRATCH/pr-review/`. If there is none but the report
+2. Find the newest `ledger.json` under `$SCRATCH/pr-review/`. If there is none but the report
    `/pr-review` printed in this conversation names a `Ledger:` path that still exists, the session
-   was resumed under a new scratchpad: use that ledger, set `$SCRATCH` to the directory above its
-   `pr-review/`, and run step 2 again with it. If there is neither, stop: the review did not run in
-   this session, and the ledger is session-scoped by design.
+   was resumed under a new scratchpad: use that ledger, and from here on `$SCRATCH` is the
+   directory above its `pr-review/`. If there is neither, stop: the review did not run in this
+   session, and the ledger is session-scoped by design.
+3. Run `CLAUDE_SCRATCHPAD="$SCRATCH" "${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" reap` - the prefix is what
+   makes it keep this session's own worktrees. `kept ... not-a-review-worktree` lines are
+   suppressed by default; pass `reap -v` if you want them. Do this only once
+   the ledger is found: with the wrong `$SCRATCH` it can remove the worktree this review still
+   needs.
 4. `python3 "${CLAUDE_PLUGIN_ROOT}/pr-review-anchor.py" validate <ledger>` - stop on any `error: ...`
    line (exit 1). Do not proceed on a failing validate; if the ledger is malformed, that is a bug
    in how `/pr-review` wrote it, not something to work around here.
@@ -274,6 +276,17 @@ The PR head can move during review, and a review POST fails **wholesale** if any
 on a changed line. Re-anchor **unconditionally, every time** - not only when the head has moved -
 so `anchor_status` is set on every item before `payload` runs. Skipping this on the unchanged-head
 path is exactly the gap that lets a body-only or already-dead item stay selectable into step 3.
+
+If the directory `$WT` is gone (reaped after a day, or removed when an earlier batch of this review
+was posted), recreate it first, from the target repo's own checkout:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" remove "$WT" &&
+git fetch origin "pull/$NUMBER/head" &&
+"${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" create "$WT" FETCH_HEAD
+```
+
+`remove` clears the registration a deleted worktree leaves behind, which `create` would trip over.
 
 ```bash
 NOW=$(GH_REPO="$REPO" gh pr view "$NUMBER" --json headRefOid --jq .headRefOid) &&

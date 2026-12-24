@@ -41,7 +41,8 @@ native_path() {
 
 # This session's scratchpad directory, or nothing.
 #
-# $CLAUDE_SCRATCHPAD wins. The harness does not set it: the commands pass the
+# $CLAUDE_SCRATCHPAD wins whenever it is set, even to something unusable: a
+# caller that meant to pass a path must hear that it did not. The harness does not set it: the commands pass the
 # path the session was told. Without it this derives a directory of its own,
 # private to the session and the current directory:
 #   /tmp/claude-<uid>/<cwd with every / replaced by ->/<session id>/scratchpad
@@ -59,7 +60,7 @@ native_path() {
 # registered path. Same canonicalization registered_worktree does.
 scratchpad_path() {
   local sp
-  if [ -n "${CLAUDE_SCRATCHPAD:-}" ]; then
+  if [ -n "${CLAUDE_SCRATCHPAD+set}" ]; then
     sp="$CLAUDE_SCRATCHPAD"
     # A drive-letter value has to become POSIX before the absolute-path check
     # below, which only recognizes a leading slash and would reject it.
@@ -83,6 +84,14 @@ scratchpad_path() {
   # that same output.
   sp=$(native_path "$sp")
   printf '%s\n' "$sp"
+}
+
+scratchpad_error() {
+  if [ -n "${CLAUDE_SCRATCHPAD+set}" ]; then
+    echo "error: \$CLAUDE_SCRATCHPAD is not an absolute path to a directory: '$CLAUDE_SCRATCHPAD'" >&2
+  else
+    echo "error: cannot resolve the scratchpad directory - neither \$CLAUDE_SCRATCHPAD nor \$CLAUDE_CODE_SESSION_ID is set" >&2
+  fi
 }
 
 is_review_path() {
@@ -293,7 +302,11 @@ cmd_reap() {
   [ "$#" -eq 0 ] || VERBOSE=1
   # Resolved once: it depends only on the environment and the cwd, and on
   # Windows each resolution costs a cygpath process.
-  local sp; sp=$(scratchpad_path) || sp=""
+  local sp
+  if ! sp=$(scratchpad_path); then
+    if [ -n "${CLAUDE_SCRATCHPAD+set}" ]; then scratchpad_error; return 1; fi
+    sp=""
+  fi
   local wt="" locked="" branch="" line
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
@@ -548,9 +561,14 @@ mirror_modules_entry() {
 
 cmd_scratchpad() {
   local sp
-  if sp=$(scratchpad_path); then printf '%s\n' "$sp"; return 0; fi
-  echo "error: cannot resolve the scratchpad directory - \$CLAUDE_SCRATCHPAD is unset or not an absolute path, and \$CLAUDE_CODE_SESSION_ID is unset" >&2
-  return 1
+  sp=$(scratchpad_path) || { scratchpad_error; return 1; }
+  # is_review_path matches */scratchpad/wt-*, so under any other name an
+  # abandoned review worktree would stay registered for good.
+  case "$sp" in
+    */scratchpad) ;;
+    *) echo "warning: $sp does not end in /scratchpad, so reap will never collect worktrees left under it" >&2 ;;
+  esac
+  printf '%s\n' "$sp"
 }
 
 case "${1:-}" in

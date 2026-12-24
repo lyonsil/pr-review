@@ -643,6 +643,29 @@ if on_windows; then
   esac
 fi
 
+echo "== scratchpad: a value that was passed but is unusable is never replaced by a derived one =="
+setup_repo
+git worktree add -q --detach "$R/scratchpad/wt-pr95" "$SHA"
+age_dir "$R/scratchpad/wt-pr95" 999
+for BAD in "" / relative "<scratchpad directory>"; do
+  ERR=$(env CLAUDE_CODE_SESSION_ID=sess-y CLAUDE_SCRATCHPAD="$BAD" "$SCRIPT" scratchpad 2>&1 >/dev/null); RC=$?
+  check "scratchpad '$BAD': fails and names the value" \
+    "rc=$RC $(printf '%s' "$ERR" | grep -cF "error: \$CLAUDE_SCRATCHPAD is not an absolute path to a directory: '$BAD'")" "rc=1 1"
+  OUT=$(env CLAUDE_CODE_SESSION_ID=sess-y CLAUDE_SCRATCHPAD="$BAD" "$SCRIPT" reap 2>&1); RC=$?
+  check "reap '$BAD': fails without reaping" \
+    "rc=$RC $(printf '%s' "$OUT" | grep -c '^error: ') $([ -d "$R/scratchpad/wt-pr95" ] && echo kept)" "rc=1 1 kept"
+done
+ERR=$(env -u CLAUDE_SCRATCHPAD -u CLAUDE_CODE_SESSION_ID "$SCRIPT" scratchpad 2>&1 >/dev/null)
+check "with neither set, the error says so" "$(printf '%s' "$ERR" | grep -c 'neither')" "1"
+
+echo "== scratchpad: warns when reap could never match worktrees under it =="
+OUT=$(CLAUDE_SCRATCHPAD=/some/where/else "$SCRIPT" scratchpad 2>/dev/null)
+ERR=$(CLAUDE_SCRATCHPAD=/some/where/else "$SCRIPT" scratchpad 2>&1 >/dev/null)
+check "still prints it"     "$OUT" "$(native /some/where/else)"
+check "warns on stderr"     "$(printf '%s' "$ERR" | grep -c '^warning: ')" "1"
+ERR=$(CLAUDE_SCRATCHPAD=/some/where/scratchpad "$SCRIPT" scratchpad 2>&1 >/dev/null)
+check "silent on the usual name" "$ERR" ""
+
 echo "== scratchpad: honours a \$CLAUDE_SCRATCHPAD in git's own path form =="
 setup_repo
 SP="$R/scratchpad"; mkdir -p "$SP"

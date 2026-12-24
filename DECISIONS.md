@@ -139,7 +139,8 @@ author removed exactly that line three days later). Rulings taken in response:
   2.1.336 to 2.1.358, Opus 5.5 and 5.6: `high` is one forked agent running 4 angles in turn, with no
   verification and at most 10 findings, where it once started many reviewers. Prose asking for higher
   caps was usually obeyed but unsupported; `--max-findings 30` changes the limit in the review's own
-  instructions, and leaves the user's remembered settings alone. `medium` gets the same instructions
+  instructions. Called through the Skill tool it is not remembered: after two such calls
+  `~/.claude.json` held only the level the user had typed (`codeReviewLastEffort`). `medium` gets the same instructions
   as `high` and differs only in reasoning effort. One finder agent makes S5 the only verification:
   across 93 verdicts from December 2026 refuters refuted none, lowered 18 and rewrote 69 fixes, so
   the pressure-test earns its cost on fixes and severity. What `high` misses is not measured. *If

@@ -181,8 +181,11 @@ the user typed when none is given, and reads everything after the flags as the t
 placed later is not a flag:
 
 ```
-Skill(skill="code-review", args="high --max-findings 30 --include-nits --include-pre-existing <PR-url-or-target> - <the instructions below>")
+Skill(skill="code-review", args="high --max-findings 30 --include-nits --include-pre-existing <target> - <the instructions below>")
 ```
+
+`<target>` is the PR's URL, or for `.` the literal range `<MERGE_BASE>...<HEAD_SHA>`: never `.`
+itself, which would bring in uncommitted work that is not in `$WT`.
 
 The flags lift the review's own limit of 10 findings and its default of hiding nits and bugs that
 predate the change: S5 decides what is worth posting, so nothing is dropped before it.
@@ -191,6 +194,10 @@ Tell it explicitly, after the target:
 
 - The head under review is checked out at `$WT`: read files there, not in the current directory.
   **Do not create a worktree, edit a tracked file, or post anything.**
+- Only when S0 step 5 derived a fork point: review only the changes in `<merge_base>...<HEAD_SHA>`,
+  because the PR's own diff also holds another PR's commits.
+- Say in `**Why it matters:**` when the bug predates this change, and whether the change makes it
+  easier to hit. Never rate a bug the change did not cause `blocker`.
 - Consider up to 16 candidates per angle (its own limit is 6).
 - Present the final report as a numbered list, in place of the JSON array it is told to return, and
   give each finding a severity from exactly `blocker`, `high`, `medium`, `low`.
@@ -208,8 +215,11 @@ posted so they can delete it. Do not proceed to S2 on a plugin-produced report -
 filtered differently and its findings will not carry the fields the ledger needs.
 
 **Check the report before using it.** If it says it could not read the pull request, nothing was
-reviewed: stop and say so, and never treat it as a clean review. If it holds 30 findings, it reached
-the limit: tell the user when you relay the S6 report that there may be more.
+reviewed: stop and say so, and never treat it as a clean review. If it holds 30 findings or more, not
+counting any seeded ones, it reached the limit: note it for the S6 report.
+
+When you stop here for either reason, also give the user the command that removes the worktree:
+`"${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" remove <WT>`.
 
 When it finishes, snapshot again and report any added worktree under `$SCRATCH` to the user:
 
@@ -257,7 +267,8 @@ The generator does emit values outside that set. Normalize a hyphenated one to t
 (`medium-high` -> `medium`, `low-medium` -> `low`): the hyphenated form is a hedge, and a hedge
 should not inflate a severity on its way to an author. Its own vocabulary can come through too:
 `important` -> `medium`, `nit` -> `low`, `pre_existing` -> `low`. `important` only says the change
-caused the bug, not how bad it is, so S5's refuter settles that. Record the normalized value as
+caused the bug, not how bad it is, so S5's refuter settles that. For a bug that predates the change,
+in either format, say so in the item's `refuter_note` too, so the refuter checks it. Record the normalized value as
 `severity_in` and, when you relay the S6 report, say which ones you normalized. If the findings
 arrive as JSON, `summary` and `failure_scenario` are raw material: write `claim` and `detail` from
 them to the contract below.
@@ -639,6 +650,7 @@ python3 "$A" report $L
 
 Relay `report`'s output in full as your own message text - tool output does not reach the
 user's screen - copied verbatim, never retyped or summarized. Then, also as message text, the
-quantifier dispositions from `quantifiers.md`, then the teardown one-liner in case the user
+quantifier dispositions from `quantifiers.md`, the severities S2 normalized, a line saying there may
+be more findings if the review reached its limit (S1), then the teardown one-liner in case the user
 abandons the round: `"${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" remove $WT`.
 Then **stop**. Do not post anything.
