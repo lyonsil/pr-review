@@ -54,6 +54,22 @@ class TestPluginLayout(unittest.TestCase):
         for f in MARKDOWN + ["pr-review-anchor.py", "ledger_tools.py"]:
             self.assertEqual(re.findall(r"re-run `?/pr-review(?![\w:-])", read(f), re.I), [], f)
 
+    def test_every_scratchpad_lookup_and_reap_is_given_the_path(self):
+        # Claude Code sets no variable for its scratchpad, and a `reap` that
+        # derives another path does not recognise this session's worktrees.
+        call = re.compile(r'(\S+="[^"]*" )?"\$\{CLAUDE_PLUGIN_ROOT\}/pr-review-wt\.sh" (scratchpad|reap)\b')
+        for f in ("commands/pr-review.md", "commands/pr-review-post.md"):
+            calls = call.findall(read(f))
+            self.assertEqual(sorted(c[1] for c in calls), ["reap", "scratchpad"], f)
+            for prefix, verb in calls:
+                self.assertIn('CLAUDE_SCRATCHPAD="', prefix, (f, verb))
+
+    def test_the_review_flags_come_before_its_target(self):
+        # Everything after the flags is read as the target.
+        args = re.findall(r'Skill\(skill="code-review", args="([^"]*)"\)', read("commands/pr-review.md"))
+        self.assertEqual([a.split(" <")[0] for a in args],
+                         ["high --max-findings 30 --include-nits --include-pre-existing"])
+
     def test_providers_file_lives_in_plugin_data(self):
         post = read("commands/pr-review-post.md")
         self.assertFalse("expanduser" in post)

@@ -17,25 +17,21 @@ text, copied verbatim where it says so.
 1. Resolve this session's scratchpad directory. Every path below hangs off it:
 
    ```bash
-   SCRATCH=$("${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" scratchpad)
+   SCRATCH=$(CLAUDE_SCRATCHPAD="<scratchpad directory>" "${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" scratchpad)
    ```
 
-   There is **no `$CLAUDE_SCRATCHPAD` environment variable** in this harness - do not reference
-   one. The subcommand honors it if it is ever set, and otherwise derives the path from
-   `$CLAUDE_CODE_SESSION_ID` (`pr-review-wt.sh`'s `scratchpad_path`). Use the subcommand rather
-   than deriving the path yourself: `reap`'s current-session exclusion calls the same function, so
-   a worktree placed under `$SCRATCH` is exactly the set the reaper protects. It prints an
-   `error: ...` line and exits non-zero whenever it cannot produce a valid absolute path (neither
-   variable set, or `$CLAUDE_SCRATCHPAD` holding something like `/` or a relative path) - it never
-   exits 0 with empty stdout, so `SCRATCH=$(...)` fails loudly instead of silently yielding `""`
-   and expanding every path below to `/wt-pr<n>`. Stop there rather than creating a worktree at a
-   path the reaper does not protect.
+   `<scratchpad directory>` is the absolute path this session's own instructions give under that
+   name. The harness tells you the path and sets no environment variable for it, and its layout has
+   changed before, so copy it and never work it out. If the session names none, run the subcommand
+   without the `CLAUDE_SCRATCHPAD=` prefix, and it derives a directory of its own from
+   `$CLAUDE_CODE_SESSION_ID` and the current directory. It prints the path as git spells it, or an
+   `error: ...` line with a non-zero exit when it has no valid absolute path. Stop there: an empty
+   `$SCRATCH` would expand every path below to `/wt-pr<n>`.
 
-   `$SCRATCH` does not survive between tool calls (each runs in a fresh shell), and the derivation
-   depends on the **current directory** - so either re-run the subcommand from the same repo root
-   in every later shell, or resolve it once here and substitute the literal path into the commands
-   below. Do not resolve it from inside `$WT` or any other directory.
-2. Run `"${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" reap` and report any `reaped`, `orphaned`, or
+   `$SCRATCH` does not survive between tool calls (each runs in a fresh shell). Resolve it once
+   here and substitute the literal path into the commands below.
+2. Run `CLAUDE_SCRATCHPAD="$SCRATCH" "${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" reap` - the prefix is
+   what makes it keep this session's own worktrees - and report any `reaped`, `orphaned`, or
    `stranded-branch` lines. A `kept ... dirty-N-changes` line is normal, not an error: the reaper
    never removes a worktree with uncommitted or untracked changes, and never deletes branches -
    it only reports them. `kept ... current-session` / `kept ... locked-by-live-pid-N` lines mean
@@ -172,36 +168,58 @@ git worktree list --porcelain > "$SCRATCH/worktrees.before"
 
 **Two different skills are named `code-review`. Invoke the BUILT-IN one, never the plugin.**
 
-- Built-in, the one to use: skill name exactly `code-review`. It takes a level
-  (`low`/`medium`/`high`/`max`/`ultra`) and honors issue-cap instructions.
+- Built-in, the one to use: skill name exactly `code-review`. It takes a level, then flags, then
+  the target.
 - Plugin, never use: skill name `code-review:code-review`. It has no level concept, always spawns
   exactly 5 Sonnet agents, ignores cap instructions, and **posts a comment to the PR on its own** -
   which would bypass this pipeline's triage gate and publish unreviewed findings under the user's
   account. Its description ("Code review a pull request") reads like a better match for this task
   than the built-in's. It is not. Do not select it.
 
-Invoke it with the level as the FIRST token of the arguments. The built-in reuses the last level
-the user typed when none is given, so an unspecified level silently downgrades the review:
+Invoke it with the level first, the flags next, and the target after them. It reuses the last level
+the user typed when none is given, and reads everything after the flags as the target, so a flag
+placed later is not a flag:
 
 ```
-Skill(skill="code-review", args="high <PR-url-or-target> - <the instructions below>")
+Skill(skill="code-review", args="high --max-findings 30 --include-nits --include-pre-existing <target> - <the instructions below>")
 ```
 
-Tell it explicitly:
+`<target>` is the PR's URL, or for `.` the literal range `<MERGE_BASE>...<HEAD_SHA>`: never `.`
+itself, which would bring in uncommitted work that is not in `$WT`.
 
-- Analyze the changes in the existing worktree at `$WT`. **Do not create a worktree of your own.**
-- Raise the per-subagent issue cap to 16 (from 8) and the final-report cap to 30 (from 15).
-- Present the final report as a numbered list.
+The flags lift the review's own limit of 10 findings and its default of hiding nits and bugs that
+predate the change: S5 decides what is worth posting, so nothing is dropped before it.
+
+Tell it explicitly, after the target:
+
+- The head under review is checked out at `$WT`: read files there, not in the current directory.
+  **Do not create a worktree, edit a tracked file, or post anything.**
+- Only when S0 step 5 derived a fork point: review only the changes in `<merge_base>...<HEAD_SHA>`,
+  because the PR's own diff also holds another PR's commits.
+- Say in `**Why it matters:**` when the bug predates this change, and whether the change makes it
+  easier to hit. Never rate a bug the change did not cause `blocker`.
+- Consider up to 16 candidates per angle (its own limit is 6).
+- Present the final report as a numbered list, in place of the JSON array it is told to return, and
+  give each finding a severity from exactly `blocker`, `high`, `medium`, `low`.
 - Write each finding to the contract in "How every finding is written" below - a one-sentence
   `claim` in observable terms, then `**What happens:**` / `**Why it matters:**` / `**Fix:**`.
   Quote the section into the arguments rather than referring to it; the skill cannot read this
   file. Findings that arrive in that shape need no rewriting in S2.
 
-**Verify the right one ran before continuing.** A `high` review spawns well more than 5 subagents and
-posts nothing. If you see exactly 5 parallel Sonnet reviewers, or anything gets posted to the PR at
-this stage, the plugin ran: STOP, tell the user, and say whether a comment was posted so they can
-delete it. Do not proceed to S2 on a plugin-produced report - it is capped and filtered differently
-and its findings will not carry the fields the ledger needs.
+**Verify the right one ran before continuing.** The built-in starts one background agent, and its
+tool result says `Skill "code-review" launched (forked execution ...)`. That agent does the whole
+review itself at `high`: it starts no reviewers of its own and verifies nothing, which is S5's job.
+The plugin instead runs in this conversation and starts 5 parallel Sonnet reviewers. If you see that,
+or anything gets posted to the PR at this stage: STOP, tell the user, and say whether a comment was
+posted so they can delete it. Do not proceed to S2 on a plugin-produced report - it is capped and
+filtered differently and its findings will not carry the fields the ledger needs.
+
+**Check the report before using it.** If it says it could not read the pull request, nothing was
+reviewed: stop and say so, and never treat it as a clean review. If it holds 30 findings or more, not
+counting any seeded ones, it reached the limit: note it for the S6 report.
+
+When you stop here for either reason, also give the user the command that removes the worktree:
+`"${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" remove <WT>`.
 
 When it finishes, snapshot again and report any added worktree under `$SCRATCH` to the user:
 
@@ -245,10 +263,15 @@ vocabulary is exactly `blocker`, `high`, `medium`, `low`.
 
 Ids assigned here are stable until S6's `renumber`. Refer to another finding only as `{{#id}}`.
 
-The generator does emit values outside that set - `medium-high`, `low-medium`. Normalize each to
-the **lower** neighbor (`medium-high` -> `medium`, `low-medium` -> `low`): the hyphenated form is
-a hedge, and a hedge should not inflate a severity on its way to an author. Record the normalized
-value as `severity_in` and, when you relay the S6 report, say which ones you normalized.
+The generator does emit values outside that set. Normalize a hyphenated one to the **lower** neighbor
+(`medium-high` -> `medium`, `low-medium` -> `low`): the hyphenated form is a hedge, and a hedge
+should not inflate a severity on its way to an author. Its own vocabulary can come through too:
+`important` -> `medium`, `nit` -> `low`, `pre_existing` -> `low`. `important` only says the change
+caused the bug, not how bad it is, so S5's refuter settles that. For a bug that predates the change,
+in either format, say so in the item's `refuter_note` too, so the refuter checks it. Record the normalized value as
+`severity_in` and, when you relay the S6 report, say which ones you normalized. If the findings
+arrive as JSON, `summary` and `failure_scenario` are raw material: write `claim` and `detail` from
+them to the contract below.
 
 **Letter suffixes are forbidden.** Never produce `2a` or `30g`: a split item's parts each get
 their own integer id. `validate` (S6) rejects letter-suffixed, duplicate and non-contiguous ids.
@@ -416,7 +439,7 @@ published label (`r2f3`); `validate` rejects a PR ledger with no `round`.
   "head_sha": "<HEAD_SHA>",                      // draft
   "merge_base": "<MERGE_BASE>",                  // draft
   "worktree": "<WT>",                            // draft
-  "caps": {"subagent": 16, "report": 30},        // draft; the caps actually used, per S1
+  "caps": {"angle": 16, "report": 30},           // draft; the caps actually used, per S1
   "round": 1,                                    // round, S4; which review of this PR - PR targets only
   "anchored_sha": "<sha>",                       // reanchor --head, in /pr-review-post: the head the anchors were resolved against
   "items": [
@@ -627,6 +650,7 @@ python3 "$A" report $L
 
 Relay `report`'s output in full as your own message text - tool output does not reach the
 user's screen - copied verbatim, never retyped or summarized. Then, also as message text, the
-quantifier dispositions from `quantifiers.md`, then the teardown one-liner in case the user
+quantifier dispositions from `quantifiers.md`, the severities S2 normalized, a line saying there may
+be more findings if the review reached its limit (S1), then the teardown one-liner in case the user
 abandons the round: `"${CLAUDE_PLUGIN_ROOT}/pr-review-wt.sh" remove $WT`.
 Then **stop**. Do not post anything.
