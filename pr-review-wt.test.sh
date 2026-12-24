@@ -603,9 +603,13 @@ echo "\$*" >> "$CYGLOG"
 exec "$REAL_CYGPATH" "\$@"
 EOF
 chmod +x "$CYGREC/cygpath"
+# What one resolution costs: a second call when the path has a short name.
+PATH="$CYGREC:$WINSIM" CLAUDE_SCRATCHPAD="$R/scratchpad" "$SCRIPT" scratchpad >/dev/null 2>&1
+ONE=$(wc -l < "$CYGLOG" | tr -d ' '); : > "$CYGLOG"
+check "a resolution calls cygpath" "$([ "$ONE" -ge 1 ] && echo yes || echo no)" "yes"
 OUT=$(PATH="$CYGREC:$WINSIM" CLAUDE_SCRATCHPAD="$R/scratchpad" "$SCRIPT" reap 2>&1)
 check "three review worktrees considered" "$(echo "$OUT" | grep -c '^kept .*review-90[123] ')" "3"
-check "one cygpath call for all of them"  "$(wc -l < "$CYGLOG" | tr -d ' ')" "1"
+check "one resolution for all of them"  "$(wc -l < "$CYGLOG" | tr -d ' ')" "$ONE"
 
 echo "== scratchpad: prints the same spelling git registers a worktree under =="
 setup_repo
