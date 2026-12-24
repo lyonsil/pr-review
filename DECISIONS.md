@@ -645,7 +645,7 @@ than reasoned about.
   the same PR at once get the same round; re-running `round` on fresh feedback before posting fixes
   it. Ids are not continued across rounds: `validate` and `renumber` rest on 1..N.
   An item with `dedupe` set is left out of `all`, a range and a cluster, and posts only when named
-  by id. Before, `dedupe` only listed it in the report and `all` posted it again. S3 also reads
+  by id; a `{{#n}}` token naming a skipped one renders as a link to the earlier comment. Before, `dedupe` only listed it in the report and `all` posted it again. S3 also reads
   review bodies, whole: a finding with no line to attach to is posted only there.
 - **Known gaps.** `report`'s "N inline + M in the body" line counts GitHub's placement, since the
   backend is chosen later, in `/pr-review-post`, and labels it so (`on GitHub:`); on Reviewable,

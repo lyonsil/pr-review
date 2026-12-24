@@ -235,6 +235,24 @@ class TestRepeatReviews(unittest.TestCase):
                     self.assertIn("**f2**", json.dumps(out))
                     self.assertNotIn("already reported", err)
 
+    def test_a_reference_to_a_repeat_links_the_earlier_comment(self):
+        led = ledger(item(1, detail="same cause as {{#2}}"), item(2, line=20, dedupe=self.DUP))
+        led["round"] = 2
+        link = "same cause as [an earlier comment](https://example.test/1)"
+        for build in (github, reviewable):
+            for tokens in (["all"], ["1"]):
+                with self.subTest(build=build.__name__, tokens=tokens):
+                    out, err = build(led, tokens=tokens)
+                    self.assertIn(link, json.dumps(out))
+                    self.assertNotIn("not in this review", err)
+            out, _ = build(led, tokens=["1", "2"])
+            self.assertIn("same cause as r2f2", json.dumps(out))
+
+    def test_a_repeat_with_no_link_is_still_not_named_by_a_label(self):
+        led = ledger(item(1, detail="as {{#2}}"), item(2, line=20, dedupe={"note": "same"}))
+        out, _ = github(led)
+        self.assertIn("as an earlier comment", json.dumps(out))
+
     def test_overruling_a_refuted_repeat_names_it(self):
         led = ledger(item(1), item(2, line=20, verdict="REFUTED", dedupe=self.DUP))
         out, _ = github(led, include_refuted=["2"])

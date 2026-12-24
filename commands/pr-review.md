@@ -336,15 +336,15 @@ Pull existing feedback, whole, into one file (done while the generator runs, S1)
 
 ```bash
 F="$SCRATCH/pr-review/pr<n>/feedback.jsonl"; J='{author: .user.login, path, line, body, url: .html_url}'
-mkdir -p "$SCRATCH/pr-review/pr<n>" &&
-GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate --jq ".[] | $J" > "$F" &&
-GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/reviews" --paginate --jq ".[] | $J" >> "$F" &&
-GH_REPO="$REPO" gh api "repos/{owner}/{repo}/issues/<n>/comments" --paginate --jq ".[] | $J" >> "$F" &&
-wc -l "$F"
+mkdir -p "$SCRATCH/pr-review/pr<n>" && rm -f "$F" &&
+GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate --jq ".[] | $J" > "$F.part" &&
+GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/reviews" --paginate --jq ".[] | $J" >> "$F.part" &&
+GH_REPO="$REPO" gh api "repos/{owner}/{repo}/issues/<n>/comments" --paginate --jq ".[] | $J" >> "$F.part" &&
+mv "$F.part" "$F" && wc -l "$F"
 ```
 
-If any call fails, re-run the block: S4's `round` reads this file, and a partial one can repeat an
-earlier review's labels. Then read the file, all of it. An empty one means nothing is posted yet.
+The file appears only once every call has succeeded, because a partial one would let S4's `round`
+repeat an earlier review's labels. If a call fails, re-run the block. Then read the file, all of it. An empty one means nothing is posted yet.
 
 A review's own `body` is where findings that could not attach to a line are posted, several to a
 body, each opening with its label (`**f3** (low ...`), so match against each of those findings and

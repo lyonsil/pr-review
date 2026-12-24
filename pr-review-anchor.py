@@ -817,7 +817,8 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
     rendered as `f<n>`, or `r<round>f<n>` when the ledger's `round` is past 1
     (see `lt.finding_ref`); a token naming an id that does not publish
     anywhere in this review prints a stderr warning rather than posting a
-    dead link. `body_intro`'s literal `{count}` is filled with the number of
+    dead link, unless it is a repeat, which becomes a link to its earlier
+    comment. `body_intro`'s literal `{count}` is filled with the number of
     ids that publish."""
     selected = resolve_selection(ledger, tokens)
     admitted = resolve_include_refuted(ledger, include_refuted)
@@ -1025,9 +1026,17 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
               | {it["id"] for it, _, _ in demoted} | {it["id"] for it, _ in secondary})
 
     outside = []
+    earlier = {}
+    for iid, it in by_id.items():
+        if it.get("dedupe") and iid not in posted:
+            url = it["dedupe"].get("prior_url") if isinstance(it["dedupe"], dict) else None
+            earlier[iid] = f"[an earlier comment]({url})" if url else "an earlier comment"
 
     def tok(it, text):
         """`it` is None for the operator's framing, which belongs to no item."""
+        # A repeat left out of this review has no label here, but the comment
+        # that first reported it is on the pull request: point there.
+        text = lt.TOKEN.sub(lambda m: earlier.get(int(m.group(1)), m.group(0)), text or "")
         rendered, refs = lt.render_tokens(text, round_no)
         outside.extend((None if it is None else it["id"], r) for r in sorted(refs - posted))
         return rendered
