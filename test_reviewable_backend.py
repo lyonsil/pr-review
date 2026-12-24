@@ -190,6 +190,79 @@ class TestFindingLabels(unittest.TestCase):
                 self.assertIn("see `x(f4)`", joined)
 
 
+class TestRepeatReviews(unittest.TestCase):
+    """A second review of the same pull request: its labels name the round,
+    and what the first already reported is not posted again by default."""
+
+    DUP = {"prior_url": "https://example.test/1", "note": "same"}
+
+    def texts(self, led, **kw):
+        payload, _ = github(led, **kw)
+        art, _ = reviewable(led, **kw)
+        return ("\n".join([payload["body"]] + [c["body"] for c in payload["comments"]]),
+                "\n".join([art["framing"]["markdownBody"]]
+                          + [d["markdownBody"] for d in art["discussions"]]))
+
+    def test_every_label_carries_a_later_round(self):
+        led = ledger(item(1, cluster="C1", claim="like {{#3}}"), item(2, line=20),
+                     item(3, f="b.ts", cluster="C1"), item(4, line=30, anchor_status="dead"),
+                     clusters=[{"id": "C1", "item_ids": [1, 3]}])
+        led["round"] = 2
+        for text in self.texts(led, intro="Start with {{#2}}."):
+            for want in ("**r2f1** - ", "**r2f4** (", "like r2f3", "Start with r2f2.",
+                         "Similar fix as r2f3.", "Other findings in this file: r2f2"):
+                self.assertIn(want, text)
+            self.assertNotRegex(text, r"(?<!r2)\bf\d")
+
+    def test_the_first_round_is_not_named(self):
+        led = ledger(item(1)); led["round"] = 1
+        for text in self.texts(led):
+            self.assertIn("**f1** - ", text)
+
+    def test_a_repeat_is_skipped_unless_its_id_is_named(self):
+        led = ledger(item(1), item(2, line=20, dedupe=self.DUP), item(3, line=30),
+                     clusters=[{"id": "C1", "item_ids": [1, 2]}])
+        for build in (github, reviewable):
+            for tokens in (["all"], ["1-3"], ["C1"], ["1-2", "3"]):
+                with self.subTest(build=build.__name__, tokens=tokens):
+                    out, err = build(led, tokens=tokens)
+                    self.assertNotIn("**f2**", json.dumps(out))
+                    self.assertIn("already reported", err)
+                    self.assertIn("#2 (https://example.test/1)", err)
+            for tokens in (["2"], ["1,2"], ["1-3", "2"]):
+                with self.subTest(build=build.__name__, tokens=tokens):
+                    out, err = build(led, tokens=tokens)
+                    self.assertIn("**f2**", json.dumps(out))
+                    self.assertNotIn("already reported", err)
+
+    def test_a_reference_to_a_repeat_links_the_earlier_comment(self):
+        led = ledger(item(1, detail="same cause as {{#2}}"), item(2, line=20, dedupe=self.DUP))
+        led["round"] = 2
+        link = "same cause as [an earlier comment](https://example.test/1)"
+        for build in (github, reviewable):
+            for tokens in (["all"], ["1"]):
+                with self.subTest(build=build.__name__, tokens=tokens):
+                    out, err = build(led, tokens=tokens)
+                    self.assertIn(link, json.dumps(out))
+                    self.assertNotIn("not in this review", err)
+            out, _ = build(led, tokens=["1", "2"])
+            self.assertIn("same cause as r2f2", json.dumps(out))
+
+    def test_a_repeat_with_no_link_is_still_not_named_by_a_label(self):
+        led = ledger(item(1, detail="as {{#2}}"), item(2, line=20, dedupe={"note": "same"}))
+        out, _ = github(led)
+        self.assertIn("as an earlier comment", json.dumps(out))
+
+    def test_overruling_a_refuted_repeat_names_it(self):
+        led = ledger(item(1), item(2, line=20, verdict="REFUTED", dedupe=self.DUP))
+        out, _ = github(led, include_refuted=["2"])
+        self.assertIn("**f2**", json.dumps(out))
+
+    def test_a_selection_of_only_repeats_is_refused(self):
+        with self.assertRaisesRegex(anchor.PayloadError, r"#1 \(already reported\)"):
+            github(ledger(item(1, dedupe=self.DUP)))
+
+
 class TestDispositions(unittest.TestCase):
     def test_each_finding_maps_as_measured(self):
         cases = [("blocker", "CONFIRMED", "blocking"), ("blocker", "DOWNGRADED", "blocking"),

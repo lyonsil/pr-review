@@ -310,7 +310,7 @@ Cap `detail` at about 120 words. If it needs more, you probably have two finding
    effects work is not teaching; walking the specific path through this diff is.
 4. **Keep the review process out of the prose.** The author never saw this pipeline: no verdicts,
    no refuters, no "the generator flagged", no severity revisions, no item numbers except as a
-   `{{#id}}` token, which `payload` renders as `f<n>` (never `#n`, which GitHub links to an issue).
+   `{{#id}}` token, which `payload` renders as `f<n>` or `r<round>f<n>` (never `#n`, which GitHub links to an issue).
    The comment header already carries a plain-English
    status - the prose neither repeats nor explains it.
 5. **A fix must be complete under the rules the next review will apply.** Whatever the author
@@ -330,19 +330,31 @@ Cap `detail` at about 120 words. If it needs more, you probably have two finding
 
 ## S3. Dedupe against what is already on the PR
 
-Skip entirely for a `.` target, or if the PR has no comments.
+Skip entirely for a `.` target.
 
-Pull existing feedback (done while the generator runs, S1):
+Pull existing feedback, whole, into one file (done while the generator runs, S1):
 
 ```bash
-gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate \
-  --jq '.[] | {path, line, body: .body[0:400], url: .html_url}'
-gh pr view <n> --json comments --jq '.comments[] | {author: .author.login, body: .body[0:400]}'
+F="$SCRATCH/pr-review/pr<n>/feedback.jsonl"; J='{author: .user.login, path, line, body, url: .html_url}'
+mkdir -p "$SCRATCH/pr-review/pr<n>" && rm -f "$F" &&
+GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate --jq ".[] | $J" > "$F.part" &&
+GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/reviews" --paginate --jq ".[] | $J" >> "$F.part" &&
+GH_REPO="$REPO" gh api "repos/{owner}/{repo}/issues/<n>/comments" --paginate --jq ".[] | $J" >> "$F.part" &&
+mv "$F.part" "$F" && wc -l "$F"
 ```
 
+The file appears only once every call has succeeded, because a partial one would let S4's `round`
+repeat an earlier review's labels. If a call fails, re-run the block. Then read the file, all of it. An empty one means nothing is posted yet.
+
+A review's own `body` is where findings that could not attach to a line are posted, several to a
+body, each opening with its label (`**f3** (low ...`), so match against each of those findings and
+not only against comments that have a `path`.
+
 Match on file/line proximity plus claim similarity. Set `dedupe` to `{prior_url, note}` on any
-item already raised. Exclude those from the main table but list them under "previously reported" -
-the goal is to know, not to silently drop.
+item already raised: `/pr-review-post` leaves it out unless the user names its id. A defect that was
+reported, fixed, and is back is not a repeat - leave `dedupe` null and say in `detail` that it came
+back. The report lists the repeats under "Previously reported" - the goal is to know, not to
+silently drop.
 
 ## S4. Cluster
 
@@ -383,6 +395,16 @@ fix the draft JSON directly and re-run both. This is the last time you write led
 once both pass, every field is written by a subcommand, and none is ever edited to clear a tool
 error.
 
+For a PR, then record which review of it this is, from S3's feedback file:
+
+```bash
+A="${CLAUDE_PLUGIN_ROOT}/pr-review-anchor.py"; L="$SCRATCH/pr-review/pr<n>/ledger.json"
+python3 "$A" round $L --feedback "$SCRATCH/pr-review/pr<n>/feedback.jsonl"
+```
+
+Every review numbers its findings from 1, so from the second on `payload` puts the round in each
+published label (`r2f3`); `validate` rejects a PR ledger with no `round`.
+
 ```jsonc
 {
   "schema": 2,                                   // draft
@@ -391,6 +413,7 @@ error.
   "merge_base": "<MERGE_BASE>",                  // draft
   "worktree": "<WT>",                            // draft
   "caps": {"subagent": 16, "report": 30},        // draft; the caps actually used, per S1
+  "round": 1,                                    // round, S4; which review of this PR - PR targets only
   "anchored_sha": "<sha>",                       // reanchor --head, in /pr-review-post: the head the anchors were resolved against
   "items": [
     {

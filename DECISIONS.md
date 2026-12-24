@@ -636,6 +636,17 @@ than reasoned about.
   nowhere, since matching `f` and digits would also hit text such as `f1` in code.
   Unlike the four output changes above, this one changes the golden file, which is regenerated
   with it. *If wrong:* the label is one function, `finding_ref`.
+- **A repeat review carries its round in its labels, and skips what is already posted.** Every
+  review numbers from 1, so two reviews of one PR both had an `f3`. `round` records the round in the
+  ledger as one past the highest any posted label names, and `finding_ref` prefixes it from round 2
+  (`r2f3`); `#3` labels from before the `f` form count as round 1. It is read from the labels, not
+  from a count of reviews, so a label cannot repeat, and it is fixed when `/pr-review` runs, not when
+  it posts, so one review posted in two batches keeps one round. *If wrong:* two people reviewing
+  the same PR at once get the same round; re-running `round` on fresh feedback before posting fixes
+  it. Ids are not continued across rounds: `validate` and `renumber` rest on 1..N.
+  An item with `dedupe` set is left out of `all`, a range and a cluster, and posts only when named
+  by id; a `{{#n}}` token naming a skipped one renders as a link to the earlier comment. Before, `dedupe` only listed it in the report and `all` posted it again. S3 also reads
+  review bodies, whole: a finding with no line to attach to is posted only there.
 - **Known gaps.** `report`'s "N inline + M in the body" line counts GitHub's placement, since the
   backend is chosen later, in `/pr-review-post`, and labels it so (`on GitHub:`); on Reviewable,
   off-diff findings in files the diff touches move from the second number to the first. The key

@@ -6,7 +6,7 @@ deterministic scripts they call.
 - `pr-review-wt.sh`      worktree lifecycle: reap | create | remove | scratchpad | link-deps |
   remove-refuters | primary-status
 - `pr-review-anchor.py`  ledger validate | reanchor | payload | preview | brief | ingest | excerpt |
-  changed-lines | renumber | edit | report (shared logic in `ledger_tools.py`)
+  changed-lines | renumber | round | edit | report (shared logic in `ledger_tools.py`)
 - `refuter-brief.tmpl.md`  the refuter's whole contract; `brief` renders it per cluster or item
 - `commands/pr-review.md`, `commands/pr-review-post.md`  the two commands; `.claude-plugin/plugin.json`
   makes the repo a Claude Code plugin

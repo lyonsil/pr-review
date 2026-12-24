@@ -165,6 +165,16 @@ def validate(ledger, worktree=None):
     items = ledger.get("items", [])
     clusters = ledger.get("clusters", [])
 
+    # Without it every label would publish as the first round's, repeating
+    # those of any earlier review of the same pull request.
+    target, round_no = ledger.get("target"), ledger.get("round")
+    if round_no is None:
+        if isinstance(target, dict) and target.get("kind") == "pr":
+            errs.append("ledger has no round - run the `round` subcommand on the feedback "
+                        "file (/pr-review:pr-review S4)")
+    elif not isinstance(round_no, int) or isinstance(round_no, bool) or round_no < 1:
+        errs.append(f"ledger round {round_no!r} is not a positive integer")
+
     for n, it in enumerate(items):
         iid = it.get("id")
         if not isinstance(iid, int) or isinstance(iid, bool):
@@ -572,6 +582,13 @@ def resolve_selection(ledger, tokens):
     return ids
 
 
+def named_selection_ids(tokens):
+    """The ids --select names one by one. `all`, a range or a cluster id
+    selects a finding without anyone having singled it out."""
+    return {int(tok) for raw in tokens or () for tok in str(raw).replace(",", " ").split()
+            if tok.isdigit()}
+
+
 def resolve_include_refuted(ledger, tokens):
     """Expand --include-refuted tokens into a set of item ids to re-admit past
     the REFUTED exclusion, scoped strictly per id. Every token must name an
@@ -683,7 +700,7 @@ OFF_DIFF_NOTE = ("_This comment is about the code on this line, which this pull 
                  "does not change._")
 
 
-def render_review_body(body_intro, count, demoted, secondary, tok):
+def render_review_body(body_intro, count, demoted, secondary, tok, ref):
     """The review body: the operator's framing with `{count}` filled, then the
     findings that could not be attached to a line, then one section per
     body-only verdict, then the attribution footer.
@@ -692,7 +709,7 @@ def render_review_body(body_intro, count, demoted, secondary, tok):
     verdict) pairs; which findings those are is plan_review's decision, made
     per backend. `tok` renders `{{#n}}` tokens - the operator's framing's
     included, passed with no item - and records any reference to a finding
-    outside the review.
+    outside the review. `ref` renders an id as its published label.
 
     The attribution footer must appear exactly once and be the LAST thing
     in the body, after the demoted-findings section below. A body file the
@@ -710,7 +727,7 @@ def render_review_body(body_intro, count, demoted, secondary, tok):
             loc = f"{it.get('file')}:{it['line']}" if it.get("line") is not None else it.get("file", "?")
             verdict = it.get("verdict")
             label = VERDICT_LABEL.get(verdict)
-            head = f"**{lt.finding_ref(it['id'])}** ({severity_text(it)}"
+            head = f"**{ref(it['id'])}** ({severity_text(it)}"
             head += f" · {label})" if label else ")"
             lines.append(f"{head} {loc} - {tok(it, it['claim'])}")
             detail = tok(it, (it.get("detail") or "").strip())
@@ -734,7 +751,7 @@ def render_review_body(body_intro, count, demoted, secondary, tok):
         lines = [f"## {heading} ({gloss})", ""]
         for it in sorted(group, key=lambda x: x["id"]):
             loc = f"{it.get('file')}:{it['line']}" if it.get("line") is not None else it.get("file", "?")
-            lines.append(f"**{lt.finding_ref(it['id'])}** ({severity_text(it)}) {loc} - "
+            lines.append(f"**{ref(it['id'])}** ({severity_text(it)}) {loc} - "
                          f"{tok(it, it['claim'])}")
             detail = tok(it, (it.get("detail") or "").strip())
             if detail:
@@ -782,6 +799,10 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
     even when it is also dead. A re-admitted REFUTED item then follows the
     normal rules above.
 
+    A finding S3 marked as already on the pull request (`dedupe`) is left out
+    too, unless its id is named on its own in `tokens` or in include_refuted:
+    `all`, a range or a cluster never singled it out.
+
     include_refuted names specific REFUTED item ids to post anyway (per id,
     never blanket - see resolve_include_refuted). An id must still be in
     `tokens` (the --select set) to appear; the flag only lifts the REFUTED
@@ -793,16 +814,22 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
 
     Every `claim`/`detail` that publishes - inline, demoted, or in a
     body-only-verdicts section - has its `{{#n}}` cross-reference tokens
-    rendered as `f<n>` (see `lt.finding_ref`); a token naming an id that does not publish
+    rendered as `f<n>`, or `r<round>f<n>` when the ledger's `round` is past 1
+    (see `lt.finding_ref`); a token naming an id that does not publish
     anywhere in this review prints a stderr warning rather than posting a
-    dead link. `body_intro`'s literal `{count}` is filled with the number of
+    dead link, unless it is a repeat, which becomes a link to its earlier
+    comment. `body_intro`'s literal `{count}` is filled with the number of
     ids that publish."""
     selected = resolve_selection(ledger, tokens)
     admitted = resolve_include_refuted(ledger, include_refuted)
+    named = named_selection_ids(tokens) | admitted
+    round_no = ledger.get("round") or 1
+    ref = lambda n: lt.finding_ref(n, round_no)
     body_only = set(body_only_verdicts or ())
     by_id = {it.get("id"): it for it in ledger.get("items", [])}
 
     items, off_diff, demoted, dropped, readmitted, secondary = [], [], [], [], [], []
+    repeated = []
     for iid in selected:
         it = by_id.get(iid)
         if it is None:
@@ -812,6 +839,9 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
         # or not, unless --include-refuted names it.
         if it.get("verdict") == "REFUTED" and iid not in admitted:
             dropped.append((iid, "REFUTED"))
+            continue
+        if it.get("dedupe") and iid not in named:
+            repeated.append(iid)
             continue
         if it.get("verdict") == "REFUTED":
             readmitted.append(iid)
@@ -918,6 +948,14 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
         # finding was posted when it silently wasn't. Stdout stays pure JSON.
         detail = ", ".join(f"#{iid} (excluded, {reason})" for iid, reason in sorted(dropped))
         print(f"warning: {len(dropped)} selected item(s) not posted - {detail}", file=sys.stderr)
+    if repeated:
+        def prior(iid):
+            d = by_id[iid]["dedupe"]
+            return str(d.get("prior_url") if isinstance(d, dict) else d)
+        detail = ", ".join(f"#{iid} ({prior(iid)})" for iid in sorted(repeated))
+        print(f"warning: {len(repeated)} selected item(s) not posted, already reported on this "
+              f"pull request (name the id in --select to post it anyway) - {detail}",
+              file=sys.stderr)
     unselected = sorted(admitted - selected)
     if unselected:
         # --include-refuted only lifts the REFUTED exclusion; it never selects.
@@ -943,9 +981,10 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
         # why the selection came out empty. A payload with zero comments but
         # a non-empty demoted section is fine: the findings are still in the
         # body, just not anchored inline.
-        if dropped:
+        excluded = dropped + [(iid, "already reported") for iid in repeated]
+        if excluded:
             why = ("every selected item was excluded - "
-                   + ", ".join(f"#{iid} ({reason})" for iid, reason in sorted(dropped)))
+                   + ", ".join(f"#{iid} ({reason})" for iid, reason in sorted(excluded)))
         elif not selected:
             why = "the selection resolved to no items"
         else:
@@ -987,10 +1026,18 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
               | {it["id"] for it, _, _ in demoted} | {it["id"] for it, _ in secondary})
 
     outside = []
+    earlier = {}
+    for iid, it in by_id.items():
+        if it.get("dedupe") and iid not in posted:
+            url = it["dedupe"].get("prior_url") if isinstance(it["dedupe"], dict) else None
+            earlier[iid] = f"[an earlier comment]({url})" if url else "an earlier comment"
 
     def tok(it, text):
         """`it` is None for the operator's framing, which belongs to no item."""
-        rendered, refs = lt.render_tokens(text)
+        # A repeat left out of this review has no label here, but the comment
+        # that first reported it is on the pull request: point there.
+        text = lt.TOKEN.sub(lambda m: earlier.get(int(m.group(1)), m.group(0)), text or "")
+        rendered, refs = lt.render_tokens(text, round_no)
         outside.extend((None if it is None else it["id"], r) for r in sorted(refs - posted))
         return rendered
 
@@ -1028,7 +1075,7 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
         for it in ordered:
             verdict = it.get("verdict")
             label = VERDICT_LABEL.get(verdict)
-            head = f"**{lt.finding_ref(it['id'])}** - {severity_text(it)}"
+            head = f"**{ref(it['id'])}** - {severity_text(it)}"
             if label:
                 head += f" · {label}"
             text = head + "\n\n" + tok(it, it["claim"])
@@ -1050,11 +1097,11 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
                                 and (o["file"], o["line"]) != (path, line))
                 if others:
                     text += ("\n\nSimilar fix as "
-                             + ", ".join(lt.finding_ref(o) for o in others) + ".")
+                             + ", ".join(ref(o) for o in others) + ".")
             same_file = sorted(file_sites.get(path, set()) - {it["id"]})
             if same_file:
                 text += ("\n\n_Other findings in this file: "
-                         + ", ".join(lt.finding_ref(o) for o in same_file) + "_")
+                         + ", ".join(ref(o) for o in same_file) + "_")
             blocks.append(text)
         site_body = "\n\n---\n\n".join(blocks)
         # Once per site, not per finding: the note is a fact about where the
@@ -1067,7 +1114,7 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
             findings=tuple(SiteFinding(item_id=it["id"], severity=severity_text(it),
                                        verdict=it.get("verdict")) for it in ordered)))
 
-    body = render_review_body(body_intro, len(posted), demoted, secondary, tok)
+    body = render_review_body(body_intro, len(posted), demoted, secondary, tok, ref)
 
     # A {{#n}} cross-reference to an id that never publishes anywhere in this
     # payload (REFUTED, dropped, or simply not selected) would print as a
@@ -1423,6 +1470,21 @@ def cmd_renumber(args):
 
 
 @_cli
+def cmd_round(args):
+    led = lt.load_json(args.ledger)
+    try:
+        bodies = lt.read_feedback(args.feedback)
+    except FileNotFoundError:
+        raise lt.LedgerError(f"feedback file not found: {args.feedback}")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise lt.LedgerError(f"could not read feedback file {args.feedback}: {exc}")
+    led["round"] = lt.next_round(bodies)
+    lt.write_ledger(args.ledger, led, "round")
+    print(f"round {led['round']}: findings publish as {lt.finding_ref(1, led['round'])}, ...")
+    return 0
+
+
+@_cli
 def cmd_edit(args):
     led = lt.load_json(args.ledger)
     try:
@@ -1563,6 +1625,11 @@ def main():
     c.add_argument("--worktree", required=True); c.set_defaults(fn=cmd_changed_lines)
     n = sub.add_parser("renumber")
     n.add_argument("ledger"); n.set_defaults(fn=cmd_renumber)
+    o = sub.add_parser("round", help="Record which review of the pull request this is")
+    o.add_argument("ledger")
+    o.add_argument("--feedback", required=True,
+                   help="What is already posted: one JSON object with a `body` per line")
+    o.set_defaults(fn=cmd_round)
     ed = sub.add_parser("edit")
     ed.add_argument("ledger"); ed.add_argument("id")
     ed.add_argument("--field", required=True,

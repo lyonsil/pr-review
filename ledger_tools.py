@@ -454,16 +454,52 @@ EDITABLE_FIELDS = ("claim", "detail", "fold_note", "verdict_reason", "fix_reason
 FIX_VERDICT_DEMOTION = "UNVERIFIABLE"
 
 
-def finding_ref(n):
-    """How a finding id reads in published text: `f` and the number, `f3`.
+def finding_ref(n, round_no=1):
+    """How a finding id reads in published text: `f` and the number, `f3`,
+    led by the round from the second review of a pull request on, `r2f3`:
+    every review numbers from 1, so `f3` alone would name one per review.
 
     Never `#n`: GitHub links that to whatever issue or pull request has the
     number, including in the comments Reviewable mirrors to GitHub. See
     DECISIONS.md, "Finding numbers publish as `f<n>`"."""
-    return f"f{n}"
+    return f"f{n}" if round_no == 1 else f"r{round_no}f{n}"
 
 
-def render_tokens(text):
+# The label opening a published finding: `**f3** - low` in a comment,
+# `**f3** (low` in a review body, `#3` in reviews posted before the `f` form.
+# At a line start, so a reply quoting one (`> **f3**`) is not a match.
+_POSTED_LABEL = re.compile(
+    r"^\*\*(?:#|f|r(\d+)f)\d+\*\* (?:- |\()(?:blocker|high|medium|low)\b", re.MULTILINE)
+
+
+def next_round(bodies):
+    """Which review of the pull request this is, from the text already posted
+    on it: one past the highest round any posted finding label names, or 1
+    when there is none. Taken from the labels rather than a count of reviews,
+    so no earlier label can be repeated however its review was posted."""
+    return max((int(m.group(1) or 1) for body in bodies
+                for m in _POSTED_LABEL.finditer(body or "")), default=0) + 1
+
+
+def read_feedback(path):
+    """The posted text in a feedback file: one JSON object with a `body` per
+    line, as S3's `gh api --jq` calls write it. An empty file is a pull
+    request with no feedback."""
+    bodies = []
+    for n, line in enumerate(read_text_lines(path), start=1):
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise LedgerError(f"feedback file {path} line {n} is not valid JSON: {exc}")
+        if not isinstance(entry, dict) or "body" not in entry:
+            raise LedgerError(f"feedback file {path} line {n} has no 'body'")
+        bodies.append(entry["body"])
+    return bodies
+
+
+def render_tokens(text, round_no=1):
     """Read-only. Render `{{#n}}` cross-reference tokens in `text` as finding
     references for publishing (see `finding_ref`), and report every id
     referenced.
@@ -472,7 +508,7 @@ def render_tokens(text):
     ledger - the caller (`plan_review`) is the one that knows which ids are
     actually posted, and warns about any that are not."""
     refs = {int(m) for m in TOKEN.findall(text or "")}
-    return TOKEN.sub(lambda m: finding_ref(m.group(1)), text or ""), refs
+    return TOKEN.sub(lambda m: finding_ref(m.group(1), round_no), text or ""), refs
 
 
 def renumber(ledger):
@@ -972,11 +1008,12 @@ def render_report(ledger, ledger_path):
     out += [f"- #{it.get('id')} - {it.get('claim')} - {it.get('verdict_reason')}"
             for it in by_v["REFUTED"]] or ["none"]
     dd = [it for it in items if it.get("dedupe")]
-    out += ["", "## Previously reported", ""]
+    out += ["", "## Previously reported (not posted unless you name them)", ""]
     out += [f"- #{it.get('id')} - " + (str(it["dedupe"].get("prior_url"))
                                        if isinstance(it["dedupe"], dict) else str(it["dedupe"]))
             for it in dd] or ["none"]
-    live = [it for it in items if it.get("verdict") != "REFUTED"]
+    live = [it for it in items if it.get("verdict") != "REFUTED" and not it.get("dedupe")]
+    repeated = sum(it.get("verdict") != "REFUTED" for it in dd)
     inline = sum(demotion_reason(it) is None for it in live)
     body = len(live) - inline
     owners = {}
@@ -992,7 +1029,7 @@ def render_report(ledger, ledger_path):
             f"    Worktree: {ledger.get('worktree')}",
             "", "## To post", "",
             f"    /pr-review:pr-review-post all          # on GitHub: {inline} inline + {body} in the body; "
-            f"{len(by_v['REFUTED'])} refuted excluded",
+            f"{len(by_v['REFUTED'])} refuted and {repeated} previously reported excluded",
             "    /pr-review:pr-review-post 1 3-7        # a chosen subset (ranges allowed)",
             "    /pr-review:pr-review-post all --include-refuted <id>   # also post a refuted finding",
             "", "Placement follows anchoring, not verdict: every selected finding on a changed "

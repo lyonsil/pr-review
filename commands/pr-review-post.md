@@ -96,6 +96,11 @@ print(r)
    `verdict`/`verdict_reason` as recorded; do not hand-edit `verdict` to work around this - that
    destroys the refuter's recorded reasoning.
 
+   A finding already on the PR (`dedupe` set, the report's "Previously reported" list) is left out
+   of `all`, a range or a cluster id, and `payload` warns with each skipped id and its earlier link.
+   It posts only when its id is on its own in `--select`, so keep the user's own tokens: never
+   expand `all` or a range into ids.
+
    `DOWNGRADED` and `INCONCLUSIVE` need no override and must not be given one - but not because
    they are held back: **placement follows anchoring, not verdict.** Every selected finding that
    can be anchored posts inline whatever verdict it reached, carrying the severity it settled at
@@ -402,7 +407,8 @@ how many findings there are, and how to read the labels each comment carries - t
 shown is the severity the reviewer settled on, that `checked and confirmed` means the finding was
 verified against the code, and that `needs a human call` means it could not be settled either way
 and the author has to judge it. State the number of findings as `{count}`; `payload` fills it in. To name a finding, write its
-`{{#n}}` token, which `payload` renders as `f<n>`; never type `#n`, which links to the GitHub issue
+`{{#n}}` token, which `payload` renders as `f<n>` (`r2f<n>` in a second review of the same PR, and so
+on); never type `#n`, which links to the GitHub issue
 or pull request with that number.
 Do not explain the pipeline that produced any of this: no stages, no refuters, no severity
 revisions. A reader should be able to act on the review without knowing how it was made.
@@ -451,13 +457,14 @@ If `$STATUS` is nonzero, that file holds the fatal `error: ...` line. `payload` 
 unrecognized selection token, a selected id (or cluster-referenced id) absent from the ledger, an
 `--include-refuted` id that's unknown or that isn't actually `REFUTED`, a selected item whose
 `file`/`line` is missing or null, or a selection that leaves **nothing to post** - no inline
-comment and no finding moved into the body (every selected item REFUTED, an empty ledger, or a
+comment and no finding moved into the body (every selected item REFUTED or already reported, an empty ledger, or a
 cluster with no working `item_ids`). A review like that would POST bare framing plus the
 attribution footer and is never intended. Treat any of these as fatal: report the error and stop
 rather than posting a partial or empty review.
 
 If `$STATUS` is 0, that same file may still hold `warning: ...` lines - naming ids excluded from
-the JSON (`REFUTED` without a matching `--include-refuted`), ids moved into the review body with
+the JSON (`REFUTED` without a matching `--include-refuted`, or already reported on this PR and not
+named by id), ids moved into the review body with
 the label `dead anchor` or `not on a changed line` (GitHub rejects the whole review over one
 off-diff anchor), ids named by `--include-refuted` that were **not** in `--select` and so
 re-admitted nothing, ids re-admitted **because** of `--include-refuted`, and `{{#id}}`
