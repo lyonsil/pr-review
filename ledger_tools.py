@@ -428,6 +428,10 @@ def mark_changed_lines(ledger, worktree, changed, files=None):
 TOKEN = re.compile(r"\{\{#(\d+)\}\}")
 # The fields that publish and may carry `{{#n}}` cross-references.
 TOKEN_FIELDS = ("claim", "detail", "verdict_reason")
+# Never published, but the report or the operator reads them, so their tokens
+# follow a renumbering too. An unknown id here is left as written, not refused:
+# `edit` cannot reach most of these fields to clear the error.
+PRIVATE_TOKEN_FIELDS = ("claim_reason", "fix_reason", "claim_original", "fix_original")
 EDITABLE_FIELDS = ("claim", "detail", "fold_note", "verdict_reason", "fix_reason", "fix_verdict")
 # fix_verdict may only be set to this value: a fix that no longer holds at a
 # new head can be demoted to UNVERIFIABLE, but nothing short of a refuter may
@@ -461,11 +465,11 @@ def renumber(ledger):
 
     Re-sorts `items` by (severity, file, id) - the same order `validate`
     requires - and remaps every id to its new 1..N position, rewriting
-    `{{#n}}` cross-references in `TOKEN_FIELDS` and cluster `item_ids` to
-    match. Each item's `old_id` records its id from before the *first* time
+    `{{#n}}` cross-references in `TOKEN_FIELDS` and `PRIVATE_TOKEN_FIELDS`
+    and cluster `item_ids` to match. Each item's `old_id` records its id from before the *first* time
     it was renumbered, so re-running `renumber` after a further edit still
-    traces back to the original id. All-or-nothing: every `{{#n}}` token is
-    checked against the current ids first, and `ledger` is only mutated once
+    traces back to the original id. All-or-nothing: every `{{#n}}` token in
+    `TOKEN_FIELDS` is checked against the current ids first, and `ledger` is only mutated once
     none of them are unknown, so a failed call leaves it untouched."""
     items = ledger.get("items", [])
     noid = [f"item[{n}] has no integer id" for n, it in enumerate(items)
@@ -481,11 +485,12 @@ def renumber(ledger):
     order = sorted(items, key=lambda it: (SEV_RANK.get(it.get("severity"), 99),
                                           it.get("file") or "", it["id"]))
     mapping = {it["id"]: n for n, it in enumerate(order, start=1)}
-    sub = lambda text: TOKEN.sub(lambda m: "{{#%d}}" % mapping[int(m.group(1))], text or "")
+    sub = lambda text: TOKEN.sub(
+        lambda m: "{{#%d}}" % mapping.get(int(m.group(1)), int(m.group(1))), text or "")
     for it in order:
         it.setdefault("old_id", it["id"])
         it["id"] = mapping[it["id"]]
-        for f in TOKEN_FIELDS:
+        for f in TOKEN_FIELDS + PRIVATE_TOKEN_FIELDS:
             if it.get(f):
                 it[f] = sub(it[f])
     ledger["items"] = order
