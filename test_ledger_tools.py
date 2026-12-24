@@ -894,6 +894,15 @@ class TestRenumber(unittest.TestCase):
         with self.assertRaisesRegex(lt.LedgerError, r"item 1 references \{\{#9\}\}"):
             lt.renumber(bad)
 
+    def test_tokens_in_unpublished_fields_are_renumbered(self):
+        for field in ("claim_reason", "fix_reason", "claim_original", "fix_original"):
+            with self.subTest(field=field):
+                l = led(item(1, sev="low", f="b.ts", **{field: "clashes with {{#2}}, not {{#9}}"}),
+                        item(2, sev="high", f="a.ts"))
+                lt.renumber(l)
+                self.assertEqual({it["id"]: it.get(field) for it in l["items"]}[2],
+                                 "clashes with {{#1}}, not {{#9}}")
+
     def test_running_twice_keeps_the_first_old_id(self):
         l = led(item(1, sev="low"), item(2, sev="high"))
         lt.renumber(l); lt.renumber(l)
