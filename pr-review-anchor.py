@@ -170,8 +170,8 @@ def validate(ledger, worktree=None):
     target, round_no = ledger.get("target"), ledger.get("round")
     if round_no is None:
         if isinstance(target, dict) and target.get("kind") == "pr":
-            errs.append("ledger has no round - run the `round` subcommand on the feedback "
-                        "file (/pr-review:pr-review S4)")
+            errs.append("ledger has no round - run the feedback fetch in /pr-review:pr-review S3, "
+                        "then the `round` subcommand in its S4")
     elif not isinstance(round_no, int) or isinstance(round_no, bool) or round_no < 1:
         errs.append(f"ledger round {round_no!r} is not a positive integer")
 
@@ -949,13 +949,17 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
         detail = ", ".join(f"#{iid} (excluded, {reason})" for iid, reason in sorted(dropped))
         print(f"warning: {len(dropped)} selected item(s) not posted - {detail}", file=sys.stderr)
     if repeated:
-        def prior(iid):
-            d = by_id[iid]["dedupe"]
-            return str(d.get("prior_url") if isinstance(d, dict) else d)
-        detail = ", ".join(f"#{iid} ({prior(iid)})" for iid in sorted(repeated))
+        detail = ", ".join(f"#{iid} ({lt.prior_report(by_id[iid]['dedupe'])})"
+                            for iid in sorted(repeated))
         print(f"warning: {len(repeated)} selected item(s) not posted, already reported on this "
               f"pull request (name the id in --select to post it anyway) - {detail}",
               file=sys.stderr)
+    again = sorted({it["id"] for it in items + off_diff + [d[0] for d in demoted]
+                    + [s[0] for s in secondary] if it.get("dedupe")})
+    if again:
+        detail = ", ".join(f"#{iid} ({lt.prior_report(by_id[iid]['dedupe'])})" for iid in again)
+        print(f"notice: {len(again)} item(s) already reported on this pull request post again, "
+              f"because --select names them - {detail}", file=sys.stderr)
     unselected = sorted(admitted - selected)
     if unselected:
         # --include-refuted only lifts the REFUTED exclusion; it never selects.
@@ -1036,7 +1040,13 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
         """`it` is None for the operator's framing, which belongs to no item."""
         # A repeat left out of this review has no label here, but the comment
         # that first reported it is on the pull request: point there.
-        text = lt.TOKEN.sub(lambda m: earlier.get(int(m.group(1)), m.group(0)), text or "")
+        # Inside code a link would show as its own markdown, so only the words.
+        def point(part, code):
+            return lt.TOKEN.sub(lambda m: m.group(0) if int(m.group(1)) not in earlier
+                                else "an earlier comment" if code
+                                else earlier[int(m.group(1))], part)
+        text = "".join(point(part, code=n % 2 == 1) for n, part in
+                       enumerate(re.split(r"(```.*?```|`[^`\n]*`)", text or "", flags=re.DOTALL)))
         rendered, refs = lt.render_tokens(text, round_no)
         outside.extend((None if it is None else it["id"], r) for r in sorted(refs - posted))
         return rendered
@@ -1088,16 +1098,21 @@ def plan_review(ledger, tokens, body_intro, include_refuted=None,
             if block:
                 text += "\n\n" + block
             cl = it.get("cluster")
-            if cl and len(cluster_sites.get(cl, ())) > 1:
+            # A repeat left out of this review still needs the fix at its site.
+            prior_sites = [earlier[iid] for iid in sorted(earlier) if cl
+                           and by_id[iid].get("cluster") == cl
+                           and by_id[iid].get("verdict") != "REFUTED"
+                           and (by_id[iid].get("file"), by_id[iid].get("line")) != (path, line)]
+            if cl and (len(cluster_sites.get(cl, ())) > 1 or prior_sites):
                 # A sibling on this same (file, line) is not "elsewhere", even
                 # when it is a separate off-diff site - the same-file line below
                 # names it.
                 others = sorted(o["id"] for o in inline
                                 if o.get("cluster") == cl
                                 and (o["file"], o["line"]) != (path, line))
-                if others:
+                if others or prior_sites:
                     text += ("\n\nSimilar fix as "
-                             + ", ".join(ref(o) for o in others) + ".")
+                             + ", ".join([ref(o) for o in others] + prior_sites) + ".")
             same_file = sorted(file_sites.get(path, set()) - {it["id"]})
             if same_file:
                 text += ("\n\n_Other findings in this file: "

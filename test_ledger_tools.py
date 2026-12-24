@@ -957,6 +957,10 @@ class TestRound(unittest.TestCase):
                  (["_This comment is about..._\n\n**f2** - low"], 2),
                  (["**f1** - low", "**r2f1** - low", "**r2f9** (high) a.ts - x"], 3),
                  (["**r10f1** - low"], 11),
+                 # How Reviewable mirrors an agent's comment to GitHub.
+                 (["\U0001f916 Claude: **#2** - medium \u00b7 checked and confirmed\n\nx"], 2),
+                 (["\U0001f916 Claude: **r2f2** - medium"], 3),
+                 (["> \U0001f916 Claude: **r2f2** - medium\n\nFixed."], 1),
                  # A reply quoting a label, and look-alikes, are not reviews.
                  (["> **r4f1** - low\n\nFixed.", "**f1** is fixed", "**#12** - see this"], 1)]
         for bodies, want in cases:
@@ -969,6 +973,18 @@ class TestRound(unittest.TestCase):
             p = anchor.build_payload(l, ["all"], "intro")
         self.assertEqual(lt.next_round([p["body"]]), 5)
         self.assertEqual(lt.next_round([p["comments"][0]["body"]]), 5)
+
+    def test_the_report_marks_repeats_wherever_it_lists_them(self):
+        dup = {"prior_url": "https://x/1", "note": "n"}
+        l = led(item(1, dedupe=dup, fix_verdict="UNVERIFIABLE"),
+                item(2, dedupe={"note": "as Ann said"}),
+                item(3, dedupe=dup, verdict="REFUTED"))
+        text = lt.render_report(l, "/x/ledger.json")
+        self.assertIn("| CONFIRMED, already reported |", text)
+        self.assertNotIn("#1 UNVERIFIABLE (needs a human before it posts)", text)
+        self.assertIn("#1 UNVERIFIABLE (already reported, posts only if you name it)", text)
+        self.assertIn("- #2 - as Ann said", text)
+        self.assertIn("- #3 - https://x/1 (also refuted - needs --include-refuted)", text)
 
     def run_round(self, feedback):
         d = tmpdir()

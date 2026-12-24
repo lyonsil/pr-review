@@ -467,9 +467,18 @@ def finding_ref(n, round_no=1):
 
 # The label opening a published finding: `**f3** - low` in a comment,
 # `**f3** (low` in a review body, `#3` in reviews posted before the `f` form.
-# At a line start, so a reply quoting one (`> **f3**`) is not a match.
+# At a line start, so a reply quoting one (`> **f3**`) is not a match, but
+# past the agent's name Reviewable adds when it mirrors a comment to GitHub
+# (`<robot emoji> Claude: **f3** - low`).
 _POSTED_LABEL = re.compile(
-    r"^\*\*(?:#|f|r(\d+)f)\d+\*\* (?:- |\()(?:blocker|high|medium|low)\b", re.MULTILINE)
+    r"^(?:[^\n>*]{1,60}: )?\*\*(?:#|f|r(\d+)f)\d+\*\* (?:- |\()(?:blocker|high|medium|low)\b", re.MULTILINE)
+
+
+def prior_report(dedupe):
+    """Where a repeat was first reported: its link, or S3's note without one."""
+    if not isinstance(dedupe, dict):
+        return str(dedupe)
+    return str(dedupe.get("prior_url") or dedupe.get("note") or "no link recorded")
 
 
 def next_round(bodies):
@@ -973,7 +982,8 @@ def render_report(ledger, ledger_path):
     out = ["## Triage", "", "| id | severity | verdict | cluster | location | claim |",
            "| --- | --- | --- | --- | --- | --- |"]
     for it in items:
-        out.append(f"| {it.get('id')} | {sev(it)} | {it.get('verdict')} | {it.get('cluster') or ''} | "
+        out.append(f"| {it.get('id')} | {sev(it)} | {it.get('verdict')}"
+                   f"{', already reported' if it.get('dedupe') else ''} | {it.get('cluster') or ''} | "
                    f"`{it.get('file')}:{it.get('line')}` | {_esc_cell(it.get('claim'))} |")
     n = len(items)
     out += ["", "## Verdict summary", "",
@@ -996,7 +1006,9 @@ def render_report(ledger, ledger_path):
             f"SOUND {sum(it.get('fix_verdict') == 'SOUND' for it in items)} / REWRITTEN {len(rf)} / "
             f"UNVERIFIABLE {len(uf)}"]
     out += [f"- #{it.get('id')}: {it.get('fix_original')} -> {fix_slot(it.get('detail'))}" for it in rf]
-    out += [f"- #{it.get('id')} UNVERIFIABLE (needs a human before it posts): {it.get('fix_reason')}"
+    out += [f"- #{it.get('id')} UNVERIFIABLE ("
+            + ("already reported, posts only if you name it" if it.get("dedupe")
+               else "needs a human before it posts") + f"): {it.get('fix_reason')}"
             for it in uf]
     out += ["", "## Downgraded", ""]
     out += [f"- #{it.get('id')} {sev(it)} - {it.get('claim')} - {it.get('verdict_reason')} "
@@ -1009,8 +1021,8 @@ def render_report(ledger, ledger_path):
             for it in by_v["REFUTED"]] or ["none"]
     dd = [it for it in items if it.get("dedupe")]
     out += ["", "## Previously reported (not posted unless you name them)", ""]
-    out += [f"- #{it.get('id')} - " + (str(it["dedupe"].get("prior_url"))
-                                       if isinstance(it["dedupe"], dict) else str(it["dedupe"]))
+    out += [f"- #{it.get('id')} - {prior_report(it['dedupe'])}"
+            + (" (also refuted - needs --include-refuted)" if it.get("verdict") == "REFUTED" else "")
             for it in dd] or ["none"]
     live = [it for it in items if it.get("verdict") != "REFUTED" and not it.get("dedupe")]
     repeated = sum(it.get("verdict") != "REFUTED" for it in dd)
