@@ -335,7 +335,7 @@ Skip entirely for a `.` target.
 Pull existing feedback, whole, into one file (done while the generator runs, S1):
 
 ```bash
-F="$SCRATCH/pr-review/pr<n>/feedback.jsonl"; J='{author: .user.login, path, line, body, url: .html_url}'
+F="$SCRATCH/pr-review/pr<n>/feedback.jsonl"; J='{id, in_reply_to_id, author: .user.login, path, line: (.line // .original_line), outdated: (.line == null and .original_line != null), body, url: .html_url}'
 mkdir -p "$SCRATCH/pr-review/pr<n>" && rm -f "$F" &&
 GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/comments" --paginate --jq ".[] | $J" > "$F.part" &&
 GH_REPO="$REPO" gh api "repos/{owner}/{repo}/pulls/<n>/reviews" --paginate --jq ".[] | $J" >> "$F.part" &&
@@ -349,6 +349,10 @@ repeat an earlier review's labels. If a call fails, re-run the block. Then read 
 A review's own `body` is where findings that could not attach to a line are posted, several to a
 body, each opening with its label (`**f3** (low ...`), so match against each of those findings and
 not only against comments that have a `path`.
+
+Read each finding together with its replies (`in_reply_to_id` is the `id` of the comment answered):
+they say whether it was fixed. On an `outdated` comment `line` is where the code was when it was
+posted, so match by the code it describes rather than by the number.
 
 Match on file/line proximity plus claim similarity. Set `dedupe` to `{prior_url, note}` on any
 item already raised: `/pr-review-post` leaves it out unless the user names its id. A defect that was

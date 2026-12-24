@@ -233,7 +233,7 @@ class TestRepeatReviews(unittest.TestCase):
                 with self.subTest(build=build.__name__, tokens=tokens):
                     out, err = build(led, tokens=tokens)
                     self.assertIn("**f2**", json.dumps(out))
-                    self.assertNotIn("already reported", err)
+                    self.assertNotIn("not posted", err)
 
     def test_a_reference_to_a_repeat_links_the_earlier_comment(self):
         led = ledger(item(1, detail="same cause as {{#2}}"), item(2, line=20, dedupe=self.DUP))
@@ -252,6 +252,30 @@ class TestRepeatReviews(unittest.TestCase):
         led = ledger(item(1, detail="as {{#2}}"), item(2, line=20, dedupe={"note": "same"}))
         out, _ = github(led)
         self.assertIn("as an earlier comment", json.dumps(out))
+
+    def test_a_reference_inside_code_is_plain_text(self):
+        led = ledger(item(1, detail="see `x({{#2}})` and {{#2}}"), item(2, line=20, dedupe=self.DUP))
+        out, _ = github(led)
+        self.assertIn("see `x(an earlier comment)` and [an earlier comment](https://example.test/1)",
+                      out["comments"][0]["body"])
+
+    def test_a_skipped_cluster_sibling_is_still_pointed_at(self):
+        led = ledger(item(1, cluster="C1"), item(2, f="b.ts", cluster="C1", dedupe=self.DUP),
+                     item(3, f="c.ts", cluster="C1"),
+                     clusters=[{"id": "C1", "item_ids": [1, 2, 3]}])
+        link = "[an earlier comment](https://example.test/1)"
+        self.assertIn(f"Similar fix as f3, {link}.", github(led)[0]["comments"][0]["body"])
+        self.assertIn(f"Similar fix as {link}.", github(led, tokens=["1"])[0]["comments"][0]["body"])
+
+    def test_a_named_repeat_is_announced(self):
+        led = ledger(item(1), item(2, line=20, dedupe=self.DUP))
+        _, err = github(led, tokens=["1", "2"])
+        self.assertIn("notice: 1 item(s) already reported on this pull request post again, "
+                      "because --select names them - #2 (https://example.test/1)", err)
+
+    def test_a_repeat_with_no_link_shows_its_note(self):
+        _, err = github(ledger(item(1), item(2, line=20, dedupe={"note": "as Ann said"})))
+        self.assertIn("#2 (as Ann said)", err)
 
     def test_overruling_a_refuted_repeat_names_it(self):
         led = ledger(item(1), item(2, line=20, verdict="REFUTED", dedupe=self.DUP))

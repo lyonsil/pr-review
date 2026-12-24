@@ -124,7 +124,8 @@ print(r)
    **Surface every `UNVERIFIABLE` fix in the selection before going further.** These post like any
    other finding - the claim was verified, only the remedy was not - but the author is being handed
    a fix nobody could establish, so the user decides whether it goes out as-is, gets reworded to a
-   constraint, or is dropped from the selection. List them by id with the refuter's `fix_reason`,
+   constraint, or is dropped from the selection. Leave out one already reported on the PR unless the user named
+   its id: it does not post. List them by id with the refuter's `fix_reason`,
    and do not fold the question into the step 3 approval, where it reads as one line in a long
    preview.
 
@@ -464,7 +465,7 @@ rather than posting a partial or empty review.
 
 If `$STATUS` is 0, that same file may still hold `warning: ...` lines - naming ids excluded from
 the JSON (`REFUTED` without a matching `--include-refuted`, or already reported on this PR and not
-named by id), ids moved into the review body with
+named by id), ids already reported that post again because they were named, ids moved into the review body with
 the label `dead anchor` or `not on a changed line` (GitHub rejects the whole review over one
 off-diff anchor), ids named by `--include-refuted` that were **not** in `--select` and so
 re-admitted nothing, ids re-admitted **because** of `--include-refuted`, and `{{#id}}`
