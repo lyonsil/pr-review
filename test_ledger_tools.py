@@ -728,7 +728,7 @@ class TestBriefCli(unittest.TestCase):
         json_path = os.path.join(d, "briefs", "C1.json")
         self.assertTrue(os.path.isfile(md_path))
         self.assertTrue(os.path.isfile(json_path))
-        self.assertEqual(out.getvalue().strip(), md_path)
+        self.assertEqual(out.getvalue().strip(), lt.slash_path(md_path))
         with open(md_path, encoding="utf-8") as fh:
             self.assertIn("check the second site", fh.read())
         with open(json_path, encoding="utf-8") as fh:
