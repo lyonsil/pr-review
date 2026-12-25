@@ -1119,6 +1119,59 @@ class TestEditCli(unittest.TestCase):
         self.assertFalse(os.path.isfile(ledger_path + ".bak-edit"))
 
 
+class TestEffort(unittest.TestCase):
+    def setUp(self):
+        self.path = os.path.join(tmpdir(), "data", "review-effort.json")  # no directory yet
+
+    def run_effort(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["pr-review-anchor.py", "effort", self.path, *args]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop:
+            anchor.main()
+        return stop.exception.code, out.getvalue(), err.getvalue()
+
+    def assertRefused(self, *args):
+        code, out, err = self.run_effort(*args)
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertTrue(err.startswith("error: "), err)
+        return err
+
+    def test_without_a_saved_level_it_is_xhigh_and_nothing_is_written(self):
+        self.assertEqual(self.run_effort(), (0, "Review effort: xhigh (default)\n", ""))
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_a_given_level_is_used_by_later_runs_until_another_is_given(self):
+        for level in ("low", "medium", "high", "xhigh", "max"):
+            self.assertEqual(self.run_effort("--level", level),
+                             (0, f"Review effort: {level} (from --effort, saved for later runs)\n", ""))
+            for _ in range(2):
+                self.assertEqual(self.run_effort(), (0, f"Review effort: {level} (saved)\n", ""))
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["review-effort.json"])
+
+    def test_a_missing_or_unknown_level_is_refused_and_keeps_the_saved_one(self):
+        self.run_effort("--level", "high")
+        for bad in ("", "hgih", "ultra", "HIGH"):
+            self.assertIn("low, medium, high, xhigh, max", self.assertRefused("--level", bad))
+        self.assertEqual(self.run_effort()[1], "Review effort: high (saved)\n")
+
+    def test_a_damaged_file_stops_the_run_until_a_level_is_given(self):
+        for bad in ("{", "[]", "{}", '{"effort": "ultra"}', '{"effort": ["high"]}'):
+            write(self.path, bad)
+            self.assertIn(self.path, self.assertRefused())
+        self.run_effort("--level", "medium")
+        self.assertEqual(self.run_effort()[1], "Review effort: medium (saved)\n")
+
+    def test_a_level_that_cannot_be_saved_is_used_for_this_run(self):
+        self.run_effort("--level", "high")
+        with mock.patch.object(lt.tempfile, "mkstemp", side_effect=PermissionError(13, "denied")):
+            code, out, _ = self.run_effort("--level", "low")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("Review effort: low (from --effort, for this run only: "), out)
+        self.assertEqual(out.count("\n"), 1)
+        self.assertEqual(self.run_effort()[1], "Review effort: high (saved)\n")
+
+
 class TestErrorContract(unittest.TestCase):
     """Every subcommand turns a bad input or a failed write into `error:`
     lines and exit 1 - never a traceback."""

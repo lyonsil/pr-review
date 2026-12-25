@@ -152,12 +152,18 @@ author removed exactly that line three days later). Rulings taken in response:
   agent makes S5 the only verification: across 93 verdicts from December 2026, on findings from
   `high`, refuters refuted none, lowered 18 and rewrote 69 fixes, so the pressure-test earns its
   cost on fixes and severity. What `xhigh` misses against `max`, which still starts many reviewers,
-  is not measured. *If wrong:* the default is named in the command's opening section, before S0, and
-  in the README.
-- **The effort level is a flag, `--effort`, and is printed before the first tool call.** The
-  arguments also carry free text, so a bare `high` could be part of an instruction. A missing or
-  unknown level stops the run, because a silent fallback would review at a level nobody chose.
-  `ultra` is refused: it is a billed cloud review that only the user can start.
+  is not measured. *If wrong:* the default is `DEFAULT_EFFORT` in `ledger_tools`, named in the
+  README too.
+- **The effort level is a flag, `--effort`, which is remembered, and every run prints the level
+  first.** The arguments also carry free text, so a bare `high` could be part of an instruction. A
+  level given once applies until another is given. Unlike a provider, it is saved without asking: a
+  wrong level costs time or tokens, not a review in the wrong place, and the printed line says it
+  was saved. It is one level for every repo, since it is a choice about cost and depth and not about
+  the repo. A missing or unknown level, or a damaged file, stops the run, because a silent fallback
+  would review at a level nobody chose. A level that cannot be saved is still used for that run, and
+  the line says so. `ultra` is refused: it is a billed cloud review that only the user can start.
+  The `effort` subcommand does all of this, so the prompt only relays its line. *If wrong:* a
+  one-off level carries over to the next run, where the printed line shows it.
 - **Refuters default to Sonnet, whatever tier the generator ran on.** A weaker refuter's
   characteristic failure - cannot trace a path, reads that as absence of a path - is precisely the
   bias being corrected, so Sonnet is the floor. It is also the ceiling by default: the generator

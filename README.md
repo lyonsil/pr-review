@@ -6,7 +6,7 @@ deterministic scripts they call.
 - `pr-review-wt.sh`      worktree lifecycle: reap | create | remove | scratchpad | link-deps |
   remove-refuters | primary-status
 - `pr-review-anchor.py`  ledger validate | reanchor | payload | preview | brief | ingest | excerpt |
-  changed-lines | renumber | round | edit | report (shared logic in `ledger_tools.py`)
+  changed-lines | renumber | round | edit | report | effort (shared logic in `ledger_tools.py`)
 - `refuter-brief.tmpl.md`  the refuter's whole contract; `brief` renders it per cluster or item
 - `commands/pr-review.md`, `commands/pr-review-post.md`  the two commands; `.claude-plugin/plugin.json`
   makes the repo a Claude Code plugin
@@ -18,9 +18,10 @@ the plugin's data directory (`${CLAUDE_PLUGIN_DATA}`, which is
 `~/.claude/plugins/data/pr-review-paratext-team/` when installed from the marketplace). It
 survives plugin updates and is removed when the plugin is uninstalled.
 
-`/pr-review` runs `/code-review` at `xhigh`. `--effort low|medium|high|xhigh|max` changes that for
-one run, such as `/pr-review 123 --effort high`, and every run starts by printing the level it uses.
-`max` costs the most.
+`/pr-review` runs `/code-review` at `xhigh` until you choose another level with `--effort
+low|medium|high|xhigh|max`, such as `/pr-review 123 --effort high`. The level you choose is saved in
+`review-effort.json` in the same directory and used by every later run, in any repo, until you pass
+`--effort` again. Every run starts by printing the level it uses. `max` costs the most.
 
 Spec and plan: paranext-core `docs/superpowers/specs|plans/2026-08-28-pr-review-pipeline*.md`
 
@@ -53,7 +54,7 @@ claude --plugin-dir /path/to/pr-review
 ```
 
 Such a session has its own data directory (`~/.claude/plugins/data/pr-review-inline/`), so it
-starts with no remembered providers. Tests:
+starts with no remembered providers or effort level. Tests:
 `python3 -m unittest test_ledger_tools test_pr_review_anchor test_reviewable_backend test_plugin_layout && ./pr-review-wt.test.sh`.
 Validate the manifest with `claude plugin validate .`.
 

@@ -1537,6 +1537,12 @@ def cmd_report(args):
 
 
 @_cli
+def cmd_effort(args):
+    print(lt.settle_effort(args.file, args.level))
+    return 0
+
+
+@_cli
 def cmd_preview(args):
     try:
         payload = load(args.payload)
@@ -1654,6 +1660,10 @@ def main():
     ed.set_defaults(fn=cmd_edit)
     rp = sub.add_parser("report")
     rp.add_argument("ledger"); rp.set_defaults(fn=cmd_report)
+    ef = sub.add_parser("effort", help="Print the review's effort level, saving --level if given")
+    ef.add_argument("file", help="Where the level is remembered between runs")
+    ef.add_argument("--level", help="one of: " + ", ".join(lt.EFFORT_LEVELS))
+    ef.set_defaults(fn=cmd_effort)
     args = p.parse_args()
     sys.exit(args.fn(args))
 

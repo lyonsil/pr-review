@@ -259,7 +259,7 @@ def load_json(path, what="ledger"):
     except json.JSONDecodeError as exc:
         raise LedgerError(f"{what} file {path} is not valid JSON: {exc}")
     if not isinstance(data, dict):
-        raise LedgerError(f"{what} root must be a JSON object, got {type(data).__name__}")
+        raise LedgerError(f"{what} root must be a JSON object, got {type(data).__name__}: {path}")
     return data
 
 
@@ -268,24 +268,63 @@ def write_ledger(path, ledger, step):
     the previous content as `<path>.bak-<step>` so a bad step can be inspected
     and a failed one never leaves a half-written ledger. A failed write
     raises `LedgerError`."""
-    d = os.path.dirname(os.path.abspath(path))
     try:
         if os.path.exists(path):
             shutil.copyfile(path, f"{path}.bak-{step}")
-        fd, tmp = tempfile.mkstemp(dir=d, prefix=".ledger-", suffix=".tmp")
     except OSError as exc:
         raise LedgerError(f"could not write ledger file {path}: {exc}")
+    write_json(path, ledger)
+
+
+def write_json(path, data, what="ledger"):
+    """Write atomically: a temp file in the same directory, then rename. A
+    failed write leaves the previous file whole and raises `LedgerError`."""
+    d = os.path.dirname(os.path.abspath(path))
+    try:
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{what}-", suffix=".tmp")
+    except OSError as exc:
+        raise LedgerError(f"could not write {what} file {path}: {exc}")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(ledger, fh, indent=2)
+            json.dump(data, fh, indent=2)
             fh.write("\n")
         os.replace(tmp, path)
     except BaseException as exc:
         if os.path.exists(tmp):
             os.remove(tmp)
         if isinstance(exc, OSError):
-            raise LedgerError(f"could not write ledger file {path}: {exc}")
+            raise LedgerError(f"could not write {what} file {path}: {exc}")
         raise
+
+
+# The `/code-review` levels `/pr-review` accepts. `ultra` is left out: it is a
+# billed cloud review that only the user can start.
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_EFFORT = "xhigh"
+
+
+def settle_effort(path, level=None):
+    """The one line that says which effort level this review uses, and why.
+
+    A given `level` is saved in `path` for later runs. Without one, the saved
+    level is used, or `DEFAULT_EFFORT` when none was ever saved. A damaged file
+    raises rather than falling back, which would review at a level nobody chose."""
+    accepts = "it accepts " + ", ".join(EFFORT_LEVELS)
+    if level is not None:
+        if level not in EFFORT_LEVELS:
+            raise LedgerError(f"--effort {level!r} is not a level; {accepts}")
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+            write_json(path, {"effort": level}, "effort")
+        except (LedgerError, OSError) as exc:
+            return f"Review effort: {level} (from --effort, for this run only: {exc})"
+        return f"Review effort: {level} (from --effort, saved for later runs)"
+    if not os.path.exists(path):
+        return f"Review effort: {DEFAULT_EFFORT} (default)"
+    saved = load_json(path, "effort").get("effort")
+    if saved not in EFFORT_LEVELS:
+        raise LedgerError(f"effort file {path} holds {saved!r}, which is not a level; {accepts}")
+    return f"Review effort: {saved} (saved)"
 
 
 def read_lines(worktree, file, start, end):

@@ -13,17 +13,20 @@ command says to report, relay, show or name something a tool printed, put it in 
 text, copied verbatim where it says so.
 
 **Before anything else, settle the review's effort level and print it.** `--effort <level>` (or
-`--effort=<level>`) anywhere in the arguments sets it to `low`, `medium`, `high`, `xhigh` or `max`;
-without the flag it is `xhigh`. S1 passes it to `/code-review`. Only the flag sets it: a word such
-as "high" elsewhere in the arguments does not. Take the flag and its level out of the arguments
-before reading the target and the extra instructions from them. Before the first tool call, print
-one of these lines as message text:
+`--effort=<level>`) anywhere in the arguments sets it, for this run and later ones. Only the flag
+does: a word such as "high" elsewhere in the arguments does not. Take the flag and its level out of
+the arguments before reading the target and the extra instructions from them. Make this the first
+tool call, on its own:
 
-- `Review effort: <level> (from --effort)`
-- `Review effort: xhigh (default)`
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/pr-review-anchor.py" effort "${CLAUDE_PLUGIN_DATA}/review-effort.json" --level "<level>"
+```
 
-If the flag has no level, or any other one, stop: name the five it accepts and do nothing else. That
-includes `ultra`, a billed cloud review that only the user can start.
+Pass `--level` only when the arguments have the flag, with the level exactly as typed, or `""` when
+the flag has none. It prints one `Review effort: <level> (...)` line: relay that line as message text
+before the next tool call. `<level>` in it is the level S1 passes to `/code-review`. If it prints an
+`error:` line instead, relay that and stop: never pick a level yourself, and never repair or delete
+the file unasked. `--effort` with a valid level replaces a damaged file.
 
 ## S0. Setup
 
@@ -197,9 +200,9 @@ placed later is not a flag:
 Skill(skill="code-review", args="<effort> --max-findings 30 --include-nits --include-pre-existing <target> - <the instructions below>")
 ```
 
-`<effort>` is the level printed at the start. `<target>` is the PR's URL, or for `.` the literal
-range `<MERGE_BASE>...<HEAD_SHA>`: never `.` itself, which would bring in uncommitted work that is
-not in `$WT`.
+`<effort>` is the level in the line printed at the start. `<target>` is the PR's URL, or for `.` the
+literal range `<MERGE_BASE>...<HEAD_SHA>`: never `.` itself, which would bring in uncommitted work
+that is not in `$WT`.
 
 The flags lift the review's own limit on findings and its default of hiding nits and bugs that
 predate the change: S5 decides what is worth posting, so nothing is dropped before it.
