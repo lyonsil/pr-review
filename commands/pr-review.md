@@ -181,13 +181,13 @@ the user typed when none is given, and reads everything after the flags as the t
 placed later is not a flag:
 
 ```
-Skill(skill="code-review", args="high --max-findings 30 --include-nits --include-pre-existing <target> - <the instructions below>")
+Skill(skill="code-review", args="xhigh --max-findings 30 --include-nits --include-pre-existing <target> - <the instructions below>")
 ```
 
 `<target>` is the PR's URL, or for `.` the literal range `<MERGE_BASE>...<HEAD_SHA>`: never `.`
 itself, which would bring in uncommitted work that is not in `$WT`.
 
-The flags lift the review's own limit of 10 findings and its default of hiding nits and bugs that
+The flags lift the review's own limit on findings and its default of hiding nits and bugs that
 predate the change: S5 decides what is worth posting, so nothing is dropped before it.
 
 Tell it explicitly, after the target:
@@ -198,7 +198,7 @@ Tell it explicitly, after the target:
   because the PR's own diff also holds another PR's commits.
 - Say in `**Why it matters:**` when the bug predates this change, and whether the change makes it
   easier to hit. Never rate a bug the change did not cause `blocker`.
-- Consider up to 16 candidates per angle (its own limit is 6).
+- Consider up to 16 candidates per angle (its own limit is 8).
 - Present the final report as a numbered list, in place of the JSON array it is told to return, and
   give each finding a severity from exactly `blocker`, `high`, `medium`, `low`.
 - Write each finding to the contract in "How every finding is written" below - a one-sentence
@@ -208,7 +208,7 @@ Tell it explicitly, after the target:
 
 **Verify the right one ran before continuing.** The built-in starts one background agent, and its
 tool result says `Skill "code-review" launched (forked execution ...)`. That agent does the whole
-review itself at `high`: it starts no reviewers of its own and verifies nothing, which is S5's job.
+review itself at `xhigh`: it starts no reviewers of its own and verifies nothing, which is S5's job.
 The plugin instead runs in this conversation and starts 5 parallel Sonnet reviewers. If you see that,
 or anything gets posted to the PR at this stage: STOP, tell the user, and say whether a comment was
 posted so they can delete it. Do not proceed to S2 on a plugin-produced report - it is capped and
