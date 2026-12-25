@@ -243,6 +243,35 @@ check "deleted worktree: silent, exits 0" "$OUT rc=$RC" " rc=0"
 # The registration is locked, so no prune would ever clear it.
 check "its locked registration is gone" "$(git worktree list | grep -c wt-pr8)" "0"
 
+echo "== remove: deregisters the worktree wherever it is run from =="
+OTHER=$(mktemp -d); git init -q "$OTHER"
+NOREPO=$(mktemp -d)
+setup_repo
+mkdir -p scratchpad
+for FROM in "outside any repo" "another repo" "the worktree itself" "a relative path"; do
+  WT="$R/scratchpad/wt-pr12"; ARG="$WT"
+  "$SCRIPT" create "$WT" "$SHA" >/dev/null
+  case "$FROM" in
+    "outside any repo")    DIR="$NOREPO" ;;
+    "another repo")        DIR="$OTHER" ;;
+    "the worktree itself") DIR="$WT" ;;
+    *)                     DIR="$R/scratchpad"; ARG=wt-pr12 ;;
+  esac
+  OUT=$(cd "$DIR" && "$SCRIPT" remove "$ARG" 2>&1); RC=$?
+  check "from $FROM: silent, exits 0" "$OUT rc=$RC" " rc=0"
+  check "from $FROM: deregistered"    "$(git worktree list | grep -c wt-pr12)" "0"
+  check "from $FROM: directory gone"  "$([ -d "$WT" ] && echo yes || echo no)" "no"
+  git worktree unlock "$WT" 2>/dev/null; git worktree prune
+done
+"$SCRIPT" create "$R/scratchpad/wt-pr12-rc1" "$SHA" >/dev/null
+OUT=$(cd "$NOREPO" && "$SCRIPT" remove-refuters "$R/scratchpad" 12 2>&1)
+check "remove-refuters outside any repo: deregistered" "$(git worktree list | grep -c wt-pr12-rc1)" "0"
+
+echo "== remove: a missing path outside any repo is an error, since nothing can be cleared =="
+"$SCRIPT" create "$R/scratchpad/wt-pr13" "$SHA" >/dev/null; rm -rf "${R:?}/scratchpad/wt-pr13"
+OUT=$(cd "$NOREPO" && "$SCRIPT" remove "$R/scratchpad/wt-pr13" 2>&1); RC=$?
+check "says so and exits nonzero" "$(printf '%s' "$OUT" | grep -c '^error: ') rc=$RC" "1 rc=1"
+
 echo "== remove: resolves a symlinked path to the registered worktree =="
 setup_repo
 mkdir -p scratchpad

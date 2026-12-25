@@ -187,9 +187,25 @@ restore_missing_tracked() {
 # Returns 0 once it is removed, 1 if it could not be, 2 if a link survived
 # the sweep (nothing is removed, since removing would reach through it), 3 if
 # <path> is not a linked worktree (nothing is touched).
-remove_worktree() {
-  local path="${1:?}" fallback="${2:-}"
+#
+# A subshell, because it moves to the repo that owns the worktree. The caller
+# may be in another repo, in none, or in the directory about to be deleted,
+# and git run from there would leave the registration behind.
+remove_worktree() (
+  local path="${1:?}" fallback="${2:-}" common abs
   is_linked_worktree "$path" || return 3
+  # Absolute before moving. A symlink keeps its own name, so it is cleared too.
+  if [ -L "${path%/}" ]; then
+    path=${path%/}
+    abs=$(cd "$(dirname "$path")" && pwd)/$(basename "$path") || return 1
+  else
+    abs=$(cd "$path" && pwd) || return 1
+  fi
+  # With no .git file, is_linked_worktree found it registered in this repo.
+  if [ -f "$path/.git" ] && common=$(git -C "$path" rev-parse --git-common-dir 2>/dev/null); then
+    cd "$path" && cd "$common" || return 1
+  fi
+  path=$abs
   unlink_links_in_worktree "$path" || return 2
   git worktree unlock "$path" >/dev/null 2>&1
   if git worktree remove --force "$path" >/dev/null 2>&1; then
@@ -200,8 +216,9 @@ remove_worktree() {
   fi
   # Also clears a symlink <path> named the worktree by, which git leaves.
   rm -rf "${path:?}"
+  git worktree prune >/dev/null 2>&1
   [ ! -e "$path" ] && [ ! -L "$path" ]
-}
+)
 
 # Resolve the primary checkout backing worktree <wt> - the directory holding
 # the real .git this worktree shares - and echo its path on stdout. The path
@@ -340,12 +357,17 @@ cmd_create() {
 
 # Tear down worktree <path> unconditionally: unlike reap, no dirty guard.
 # A path that does not exist is not an error, so a teardown can run whether or
-# not the worktree was ever made; any registration it left is cleared.
+# not the worktree was ever made; any registration it left is cleared. That
+# needs the repo it belonged to, so outside any repo a missing path is one.
 # Anything else that is not a linked worktree is refused with `error:`, so a
 # mistaken argument cannot delete the primary checkout or an unrelated tree.
 cmd_remove() {
   local path="${1:-}"
   if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+    if ! git rev-parse --git-dir >/dev/null 2>&1; then
+      echo "error: $path does not exist, and any registration it left can only be cleared from its own repo" >&2
+      return 1
+    fi
     if [ -n "$path" ] && registered_worktree "$path"; then
       git worktree unlock "$path" >/dev/null 2>&1
       git worktree remove --force "$path" >/dev/null 2>&1
@@ -355,7 +377,6 @@ cmd_remove() {
   fi
   local rc=0
   remove_worktree "$path" fallback || rc=$?
-  git worktree prune >/dev/null 2>&1
   case "$rc" in
     0) return 0 ;;
     2) echo "error $path links-remain" >&2 ;;
