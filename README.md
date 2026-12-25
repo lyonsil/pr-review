@@ -18,6 +18,10 @@ the plugin's data directory (`${CLAUDE_PLUGIN_DATA}`, which is
 `~/.claude/plugins/data/pr-review-paratext-team/` when installed from the marketplace). It
 survives plugin updates and is removed when the plugin is uninstalled.
 
+`/pr-review` runs `/code-review` at `xhigh`. `--effort low|medium|high|xhigh|max` changes that for
+one run, such as `/pr-review 123 --effort high`, and every run starts by printing the level it uses.
+`max` costs the most.
+
 Spec and plan: paranext-core `docs/superpowers/specs|plans/2026-08-28-pr-review-pipeline*.md`
 
 ## Install

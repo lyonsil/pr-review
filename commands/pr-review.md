@@ -1,6 +1,6 @@
 ---
 description: Deep PR review - generate, split, dedupe, cluster, and pressure-test findings into a triage table
-argument-hint: <PR-url | PR-number | .> [extra instructions]
+argument-hint: <PR-url | PR-number | .> [--effort low|medium|high|xhigh|max] [extra instructions]
 ---
 
 Run the review pipeline for: $ARGUMENTS
@@ -11,6 +11,19 @@ triage table.
 Tool output does not reach the user's screen - only your own message text does. Wherever this
 command says to report, relay, show or name something a tool printed, put it in your message
 text, copied verbatim where it says so.
+
+**Before anything else, settle the review's effort level and print it.** `--effort <level>` (or
+`--effort=<level>`) anywhere in the arguments sets it to `low`, `medium`, `high`, `xhigh` or `max`;
+without the flag it is `xhigh`. S1 passes it to `/code-review`. Only the flag sets it: a word such
+as "high" elsewhere in the arguments does not. Take the flag and its level out of the arguments
+before reading the target and the extra instructions from them. Before the first tool call, print
+one of these lines as message text:
+
+- `Review effort: <level> (from --effort)`
+- `Review effort: xhigh (default)`
+
+If the flag has no level, or any other one, stop: name the five it accepts and do nothing else. That
+includes `ultra`, a billed cloud review that only the user can start.
 
 ## S0. Setup
 
@@ -181,11 +194,12 @@ the user typed when none is given, and reads everything after the flags as the t
 placed later is not a flag:
 
 ```
-Skill(skill="code-review", args="xhigh --max-findings 30 --include-nits --include-pre-existing <target> - <the instructions below>")
+Skill(skill="code-review", args="<effort> --max-findings 30 --include-nits --include-pre-existing <target> - <the instructions below>")
 ```
 
-`<target>` is the PR's URL, or for `.` the literal range `<MERGE_BASE>...<HEAD_SHA>`: never `.`
-itself, which would bring in uncommitted work that is not in `$WT`.
+`<effort>` is the level printed at the start. `<target>` is the PR's URL, or for `.` the literal
+range `<MERGE_BASE>...<HEAD_SHA>`: never `.` itself, which would bring in uncommitted work that is
+not in `$WT`.
 
 The flags lift the review's own limit on findings and its default of hiding nits and bugs that
 predate the change: S5 decides what is worth posting, so nothing is dropped before it.
@@ -198,7 +212,7 @@ Tell it explicitly, after the target:
   because the PR's own diff also holds another PR's commits.
 - Say in `**Why it matters:**` when the bug predates this change, and whether the change makes it
   easier to hit. Never rate a bug the change did not cause `blocker`.
-- Consider up to 16 candidates per angle (its own limit is 8).
+- Consider up to 16 candidates per angle, in place of its own limit.
 - Present the final report as a numbered list, in place of the JSON array it is told to return, and
   give each finding a severity from exactly `blocker`, `high`, `medium`, `low`.
 - Write each finding to the contract in "How every finding is written" below - a one-sentence
@@ -207,12 +221,13 @@ Tell it explicitly, after the target:
   file. Findings that arrive in that shape need no rewriting in S2.
 
 **Verify the right one ran before continuing.** The built-in starts one background agent, and its
-tool result says `Skill "code-review" launched (forked execution ...)`. That agent does the whole
-review itself at `xhigh`: it starts no reviewers of its own and verifies nothing, which is S5's job.
-The plugin instead runs in this conversation and starts 5 parallel Sonnet reviewers. If you see that,
-or anything gets posted to the PR at this stage: STOP, tell the user, and say whether a comment was
-posted so they can delete it. Do not proceed to S2 on a plugin-produced report - it is capped and
-filtered differently and its findings will not carry the fields the ledger needs.
+tool result says `Skill "code-review" launched (forked execution ...)`. Below `max`, that agent does
+the whole review itself: it starts no reviewers of its own and verifies nothing, which is S5's job.
+At `max` it may start its own, which is not a sign of the plugin. The plugin instead runs in this
+conversation and starts 5 parallel Sonnet reviewers. If you see that, or anything gets posted to the
+PR at this stage: STOP, tell the user, and say whether a comment was posted so they can delete it.
+Do not proceed to S2 on a plugin-produced report - it is capped and filtered differently and its
+findings will not carry the fields the ledger needs.
 
 **Check the report before using it.** If it says it could not read the pull request, nothing was
 reviewed: stop and say so, and never treat it as a clean review. If it holds 30 findings or more, not
@@ -234,8 +249,8 @@ Any added worktree is one this pipeline does not own and will not tear down in s
 `/pr-review-post`; if the command prints a path, **say so explicitly** and name it so the user can
 decide whether to remove it, rather than letting an unowned worktree leak silently.
 
-Any extra instructions in $ARGUMENTS ride along verbatim - for example seeding extra findings
-from a file and placing them above the cap.
+Any extra instructions in $ARGUMENTS, without `--effort`, ride along verbatim - for example seeding
+extra findings from a file and placing them above the cap.
 
 ### While the generator runs
 
