@@ -68,7 +68,7 @@ class TestPluginLayout(unittest.TestCase):
         # Everything after the flags is read as the target.
         args = re.findall(r'Skill\(skill="code-review", args="([^"]*)"\)', read("commands/pr-review.md"))
         self.assertEqual([a.split(" <")[0] for a in args],
-                         ["high --max-findings 30 --include-nits --include-pre-existing"])
+                         ["xhigh --max-findings 30 --include-nits --include-pre-existing"])
 
     def test_providers_file_lives_in_plugin_data(self):
         post = read("commands/pr-review-post.md")

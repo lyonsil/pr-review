@@ -135,16 +135,25 @@ author removed exactly that line three days later). Rulings taken in response:
   because a refuter returned a well-formed verdict behind a prose preamble and the orchestrator
   never recorded it. `payload`'s exclusion is REFUTED-only, so that item would have posted as
   confirmed had it been selected. The gap was in `validate`, which never inspected `verdict` at all.
-- **The generator is `/code-review high`, called with its real flags.** Measured on Claude Code
-  2.1.336 to 2.1.358, Opus 5.5 and 5.6: `high` is one forked agent running 4 angles in turn, with no
-  verification and at most 10 findings, where it once started many reviewers. Prose asking for higher
-  caps was usually obeyed but unsupported; `--max-findings 30` changes the limit in the review's own
-  instructions. Called through the Skill tool it is not remembered: after two such calls
-  `~/.claude.json` held only the level the user had typed (`codeReviewLastEffort`). `medium` gets the same instructions
-  as `high` and differs only in reasoning effort. One finder agent makes S5 the only verification:
-  across 93 verdicts from December 2026 refuters refuted none, lowered 18 and rewrote 69 fixes, so
-  the pressure-test earns its cost on fixes and severity. What `high` misses is not measured. *If
-  wrong:* `max` still starts many reviewers and is one word in S1.
+- **The generator is `/code-review xhigh`, called with its real flags.** On Claude Code 2.1.358 and
+  Opus 5.6, `xhigh` is one forked agent that runs 6 angles in turn, up to 8 candidates each, then
+  dedups and sweeps for gaps. `high`, used before, runs 4 angles of up to 6 with no sweep. Neither
+  verifies anything or starts reviewers of its own, where `high` once started many. Run once each
+  with the same flags and instructions on paranext-core #3123 at `a6e02867ed5` and #3152 at
+  `8f3c7a332dc`, `xhigh` reported 9 and 17 findings and `high` 7 and 10, with 5 and 9 in common. Of
+  29 distinct findings `xhigh` made 26 and `high` 17. The 12 only `xhigh` made held up when read
+  against the code: 3 are `medium`, and about half are docs, wording or test coverage. The 3 it
+  missed were `low`. It took 614k tokens against 435k in total, and 11m32s against 7m53s. That is
+  two pull requests and one run a level on each, so it shows a direction, not a rate. Prose asking
+  for higher caps was usually obeyed but unsupported; `--max-findings 30` changes the limit in the
+  review's own instructions. Called through the Skill tool it is not remembered: after two such
+  calls `~/.claude.json` held only the level the user had typed (`codeReviewLastEffort`). `medium`
+  gets the same instructions as `high` and differs only in reasoning effort. One finder agent makes
+  S5 the only verification: across 93 verdicts from December 2026, on findings from `high`, refuters
+  refuted none, lowered 18 and rewrote 69 fixes, so the pressure-test earns its cost on fixes and
+  severity. What `xhigh` misses against `max`, which still starts many reviewers, is not measured.
+  *If wrong:* the level is one word in S1, with its candidate limit quoted below it and the level
+  pinned in `test_plugin_layout.py`.
 - **Refuters default to Sonnet, whatever tier the generator ran on.** A weaker refuter's
   characteristic failure - cannot trace a path, reads that as absence of a path - is precisely the
   bias being corrected, so Sonnet is the floor. It is also the ceiling by default: the generator
