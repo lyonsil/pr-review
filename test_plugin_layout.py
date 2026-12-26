@@ -68,7 +68,14 @@ class TestPluginLayout(unittest.TestCase):
         # Everything after the flags is read as the target.
         args = re.findall(r'Skill\(skill="code-review", args="([^"]*)"\)', read("commands/pr-review.md"))
         self.assertEqual([a.split(" <")[0] for a in args],
-                         ["xhigh --max-findings 30 --include-nits --include-pre-existing"])
+                         ["<effort> --max-findings 30 --include-nits --include-pre-existing"])
+
+    def test_the_effort_level_is_settled_before_setup(self):
+        intro = read("commands/pr-review.md").split("## S0.")[0]
+        self.assertIn("[--effort low|medium|high|xhigh|max]", intro)
+        self.assertEqual(re.findall(r'^python3 .*', intro, re.M),
+                         ['python3 "${CLAUDE_PLUGIN_ROOT}/pr-review-anchor.py" effort '
+                          '"${CLAUDE_PLUGIN_DATA}/review-effort.json" --level "<level>"'])
 
     def test_providers_file_lives_in_plugin_data(self):
         post = read("commands/pr-review-post.md")
